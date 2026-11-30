@@ -91,6 +91,30 @@ export function threadsInstallPlan(input = {}) {
   };
 }
 
+/**
+ * The install plan the board should show for a given owner of the thread half.
+ *
+ * When OUR vendored copy provides it there is nothing to install and no upstream
+ * spec to hand out — pointing a user at "add dsh-threads" again would be a lie.
+ * The plan is downgraded to "bundled": no button, no command, no pin spec. Every
+ * other owner (the user's own package, or neither) keeps the real plan.
+ */
+export function installForOwner(snapshot, owner) {
+  const plan = snapshot !== null && typeof snapshot === "object" ? snapshot : null;
+  if (plan === null) return null;
+  if (owner !== "vendored") return plan;
+  return {
+    ...plan,
+    mode: "bundled",
+    available: false,
+    via: null,
+    reason: "bundled",
+    spec: null,
+    tag: null,
+    command: null
+  };
+}
+
 /** The parts of a plan the panel needs back with a result (never the manager itself). */
 function planEcho(plan) {
   return {

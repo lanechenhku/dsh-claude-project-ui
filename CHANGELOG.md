@@ -111,12 +111,20 @@
 - **在 dsh-threads 原装项目设置里新增两节**：⋮ 菜单的「设置」还是打开 **dsh-threads 自己的**项目设置（上游怎么设计就
   怎么显示，我们不再替换它）；我们的「项目约定」「使用情况」作为两节**注入**到「通用 → 文件夹」块之后，用原装的
   `dsht-setting-block` / `dsht-setting-title` / `dsht-setting-hint` 类，视觉与原装节一致。注入器是 MutationObserver
-  入口（与既有「入口 C」同一套做法），找不到锚点就什么都不插；它按对话框里显示的文件夹向
-  `POST /project-hub/project` 取数。菜单新增的「重命名」也一样：**打开原装面板**，再把光标放进它自己的名称输入框
+  入口（与既有「入口 C」同一套做法）；它按对话框里显示的文件夹向 `POST /project-hub/project` 取数，
+  **不依赖看板的「当前项目」**。两节用纯 DOM 构建（不挂第二棵 React 树——客户端可能是 React 19、`react-dom/client`
+  不一定在模块表里，挂载会静默失败）；项目解析不出来时也会插入可见的块（标题 + 「未配到项目 / 读取失败」提示），
+  不再出现「什么都没插」。菜单新增的「重命名」也一样：**打开原装面板**，再把光标放进它自己的名称输入框
   （`globalThis.__dshProjectHubFocusName`）。vendor 补丁只剩 #8（重命名项，带内联单色铅笔），`dist` 不动。
 - 宿主侧新增 `POST /project-hub/refresh`（header 门禁，只重建提示文本）；board 快照新增 `usage` / `goal` / `icon` /
   `archived`；`ProjectRegistry` 读 `icon`。会话查询服务用运行时 `ctx.inject(["sessionQuery"], …)` 申请，不进 `inject`
   列表——没有它的宿主照样能加载本插件。
+- **看板不再可能空白**：右侧栏的「项目看板」标签页本身会收到它所在的会话 id（`inject: (sessionId) => …`），
+  之前只有会话标题旁的按钮会记录它——直接点标签页时宿主拿不到会话，`currentProjectId` 就是 `null`，看板看起来像空的。
+  现在没有当前项目时渲染一块说明（怎么关联、`设为项目` 入口）+ 全部项目卡片 + 「打开最近的项目」按钮；
+  卡片区外面套了错误边界，单张卡片渲染失败也不会把整页变成空白。
+- **不再引导去装 dsh-threads**：当线程能力由本包内嵌的那份提供时，board 快照的 `install` 降级为
+  `mode: "bundled"`（无按钮、无命令、`spec` 为 `null`），面板不会再出现「一键安装上游」。
 
 ### 合规
 

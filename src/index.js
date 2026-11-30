@@ -34,7 +34,7 @@ import { usageSnapshot } from "./usage.js";
 import { boardContextText, boardView, convergeThreads, loadBoard, loadBoardSync } from "./board.js";
 import { digestText, eventsOf, loadNotes, loadNotesSync } from "./digest.js";
 import { probeThreads, profileInstallState, readInstalledVersion, registrySignal, threadsCapability } from "./threads-probe.js";
-import { installThreads, threadsInstallPlan } from "./threads-install.js";
+import { installForOwner, installThreads, threadsInstallPlan } from "./threads-install.js";
 import {
   OWNER_UNKNOWN,
   OWNER_UPSTREAM,
@@ -422,6 +422,9 @@ export async function apply(ctx, config) {
       owner,
       reason: vendor.decision?.reason ?? null
     });
+    // The optional second install (src/threads-install.js), downgraded to
+    // "bundled" when our own vendored copy provides the thread half.
+    const install = installForOwner(threadsInstallSnapshot(), owner);
     return {
       projects: out,
       workspaces,
@@ -433,9 +436,7 @@ export async function apply(ctx, config) {
       // next snapshot without a restart.
       settings: currentPreferences(),
       sandbox: { available: runtime.sandboxAvailable() },
-      // The optional second install: what a click would do, and what to paste
-      // instead when this host cannot do it (src/threads-install.js).
-      install: threadsInstallSnapshot()
+      install
     };
   };
 

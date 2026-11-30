@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { installForOwner } from "../src/threads-install.js";
 
 const tmp = await mkdtemp(join(tmpdir(), "dsh-hub-test-"));
 const dataDir = join(tmp, "data");
@@ -954,6 +955,16 @@ check("board snapshot carries activity, workspaces and the asking session's proj
     version: "0.2.0",
     verified: true
   });
+
+  // The install plan still points at a real spec for a non-vendored owner; our
+  // own vendored copy downgrades it to "bundled" (no button, no upstream spec).
+  assert.notEqual(snapshot.json.install.mode, "bundled");
+  assert.equal(typeof snapshot.json.install.spec, "string");
+  const bundledPlan = installForOwner(snapshot.json.install, "vendored");
+  assert.equal(bundledPlan.mode, "bundled");
+  assert.equal(bundledPlan.available, false);
+  assert.equal(bundledPlan.spec, null);
+  assert.equal(bundledPlan.command, null);
 
   // The settings page's second half: every workspace, joined to its project.
   const workspaces = snapshot.json.workspaces;

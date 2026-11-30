@@ -201,7 +201,7 @@ export async function runClientChecks(check, clientPath) {
   const { conventionsBlock, conventionsLine, CONVENTIONS_ANCHOR_ID } = helpers;
   const { formatTokens, formatExact, formatShare, bucketBlock, usageBlock } = helpers;
   const { projectIconId, PROJECT_ICON_IDS, PROJECT_ICON_CHOICES } = helpers;
-  const { createSettingsInjector, focusSettingsNameInput } = helpers;
+  const { createSettingsInjector, focusSettingsNameInput, noCurrentProjectNote, installView } = helpers;
 
   /**
    * The owner=vendored page: the upstream package is disabled, so our inlined
@@ -603,6 +603,31 @@ export async function runClientChecks(check, clientPath) {
   });
 
 
+  check("board: no current project still lists every project (never blank)", () => {
+    // The copy exists in both languages and carries the project count.
+    for (const lang of ["zh", "en"]) {
+      const note = noCurrentProjectNote((key, vars) => translate(lang, key, vars), 29);
+      if (note.title.length === 0 || note.body.length === 0 || note.hint.length === 0) {
+        throw new Error(lang + " left the no-current copy empty");
+      }
+      if (!note.body.includes("29")) throw new Error(lang + " body lost the project count");
+      if (!note.hint.includes("…")) throw new Error(lang + " hint does not say where to link the conversation");
+    }
+    // The right pane hands the board its session id; the header button is not the
+    // only way in, and this is what made currentProjectId null.
+    const source = ourSource();
+    if (!source.includes("inject: (sessionId) => ({ sessionId })")) throw new Error("the board tab does not receive the session id");
+    if (!source.includes("sessionId === lastSessionId")) throw new Error("the board does not adopt the pane's session");
+    if (!source.includes("data.currentProjectId === null && total > 0")) throw new Error("the no-current state is not rendered");
+    if (!source.includes("S.noCurrent")) throw new Error("the no-current block has no styling");
+    if (!source.includes("board.noCurrent.open")) throw new Error("the empty state has no open-project action");
+    // A bundled provider offers no install button and no upstream spec.
+    const bundled = installView({ mode: "bundled", available: false, spec: null, command: null });
+    if (bundled.bundled !== true) throw new Error("installView does not recognise the bundled mode");
+    if (bundled.canClick !== false) throw new Error("a bundled provider must not offer an install button");
+    if (!source.includes('"board.install.bundled"')) throw new Error("the bundled copy is not rendered");
+  });
+
   check("project settings: upstream stays, and our two sections are injected into it", () => {
     const full = fullSource();
     const source = ourSource();
@@ -620,16 +645,19 @@ export async function runClientChecks(check, clientPath) {
     }
     if (!full.includes("__dshProjectHubFocusName")) throw new Error("Rename does not focus the name input");
     if (full.includes('openSettings(project, "name")')) throw new Error("Rename still calls the removed redirect");
-    // 3. Injection: the native anchor is the folder block of the general section.
+    // 3. Injection: the anchor is the folder block of the general section, and the
+    // sections are PLAIN DOM — a missing React root can never silence them.
     if (!source.includes('".dsht-settings-body .dsht-setting-path"')) throw new Error("the injector does not anchor on the folder block");
     if (!source.includes("data-project-hub-settings-sections")) throw new Error("the injected node has no marker");
-    if (!source.includes('className: "dsht-setting-title"') || !source.includes('className: "dsht-setting-hint"')) {
+    if (!source.includes('"dsht-setting-title"') || !source.includes('"dsht-setting-hint"')) {
       throw new Error("the injected sections do not use the native classes");
     }
-    if (!source.includes("h(ConventionsSection, {")) throw new Error("the conventions editor is not injected");
-    if (!source.includes("bare: true")) throw new Error("the injected conventions editor keeps its own header");
-    if (!source.includes("projectId: data.project.id,")) throw new Error("the injected editor does not know which project it writes to");
-    if (!source.includes("h(UsagePanel, { usage: usageBlock(data.usage), t })")) throw new Error("the usage panel is not injected");
+    if (!source.includes("function settingsNode(")) throw new Error("the sections are not built as plain DOM");
+    if (source.includes("createReactRoot")) throw new Error("the injector still needs a React root");
+    if (!source.includes('t("conventions.title")') || !source.includes('t("usage.title")')) {
+      throw new Error("the injected sections lost their titles");
+    }
+    if (!source.includes("inject.notLinked")) throw new Error("there is no visible fallback when the project does not resolve");
     // The host resolves the project from the folder the dialog shows.
     if (!source.includes('JSON.stringify({ folder: String(folder ?? "") })')) throw new Error("the injector does not ask the host by folder");
     // 4. The focus bridge really focuses and selects the native input.
@@ -644,9 +672,106 @@ export async function runClientChecks(check, clientPath) {
       else globalThis.document = previous;
     }
     if (focused !== 1 || selected !== 1) throw new Error("the rename focus did not reach the name input");
-    // 5. A host without a DOM (or without a React root) must not throw.
+    // 5. A host without a DOM must not throw.
     const dispose = createSettingsInjector({ document: null, t: () => "" }).start();
     dispose();
+  });
+
+  check("settings injection: plain DOM, visible even when the project does not resolve", async () => {
+    const makeNode = (tag) => {
+      const node = {
+        tagName: tag,
+        className: "",
+        textContent: "",
+        style: {},
+        attrs: {},
+        children: [],
+        listeners: {},
+        parentNode: null,
+        setAttribute(key, value) { this.attrs[key] = String(value); },
+        getAttribute(key) { return Object.hasOwn(this.attrs, key) ? this.attrs[key] : null; },
+        addEventListener(type, handler) { this.listeners[type] = handler; },
+        appendChild(child) { child.parentNode = this; this.children.push(child); return child; },
+        insertBefore(child, reference) {
+          child.parentNode = this;
+          const index = this.children.indexOf(reference);
+          if (index >= 0) this.children.splice(index, 0, child);
+          else this.children.push(child);
+          return child;
+        },
+        removeChild(child) { const index = this.children.indexOf(child); if (index >= 0) this.children.splice(index, 1); child.parentNode = null; return child; },
+        querySelector() { return null; },
+        closest() { return null; }
+      };
+      return node;
+    };
+    const textOf = (node) =>
+      String(node.textContent ?? "") +
+      " " +
+      node.children.map((child) => textOf(child)).join(" ") +
+      " " +
+      Object.values(node.attrs).join(" ");
+    const buildDialog = () => {
+      const dialog = makeNode("div");
+      const body = makeNode("div");
+      const block = makeNode("div");
+      const path = makeNode("div");
+      path.attrs.title = "/tmp/proj";
+      path.closest = (selector) => (selector === ".dsht-setting-block" ? block : null);
+      dialog.querySelector = (selector) =>
+        selector === ".dsht-settings-body .dsht-setting-path" ? path : null;
+      body.appendChild(block);
+      return { dialog, body };
+    };
+    const docFor = (state) => ({
+      body: state.body,
+      createElement: (tag) => makeNode(tag),
+      querySelector: (selector) => (selector === ".dsht-settings" ? state.dialog : null)
+    });
+    const t = (key, vars) => translate("zh", key, vars);
+    const previousFetch = globalThis.fetch;
+    try {
+      // (a) A resolving project: both sections, the convention row, the usage total.
+      const state = buildDialog();
+      globalThis.fetch = () =>
+        Promise.resolve({
+          json: () =>
+            Promise.resolve({
+              ok: true,
+              project: { id: "p1", title: "示例", folder: "/tmp/proj" },
+              conventions: [{ id: "k-1", title: "提交前先跑测试" }],
+              kb: { count: 1, chars: 7 },
+              usage: { projectId: "p1", rows: [], total: { uncached: 1000, cacheRead: 2000, cacheWrite: 0, output: 500, total: 3500 }, pending: 0 }
+            })
+        });
+      createSettingsInjector({ document: docFor(state), t }).run();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const marker = state.body.children.find((child) => child.attrs["data-project-hub-settings-sections"] === "1");
+      if (marker === undefined) throw new Error("the injected node is not in the dialog");
+      const rendered = textOf(marker);
+      for (const expected of ["项目约定", "使用情况", "提交前先跑测试", "3500"]) {
+        if (!rendered.includes(expected)) throw new Error("the injected sections are missing " + expected);
+      }
+      // (b) A project that does not resolve still gets a visible block.
+      globalThis.fetch = () => Promise.reject(new Error("没有这个项目"));
+      createSettingsInjector({ document: docFor(state), t }).run();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const degraded = state.body.children[state.body.children.length - 1];
+      if (degraded.attrs["data-project-hub-settings-sections"] !== "1") throw new Error("the degraded block was not injected");
+      const degradedText = textOf(degraded);
+      if (!degradedText.includes("项目约定")) throw new Error("the degraded block lost its title");
+      if (!degradedText.includes("读取项目数据失败")) throw new Error("the degraded block says nothing about the failure");
+      // (c) A project record without an id explains the read-only state instead.
+      globalThis.fetch = () =>
+        Promise.resolve({ json: () => Promise.resolve({ ok: true, project: { title: "无 id" }, conventions: [], usage: null }) });
+      createSettingsInjector({ document: docFor(state), t }).run();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const unlinked = textOf(state.body.children[state.body.children.length - 1]);
+      if (!unlinked.includes("没对上任何项目")) throw new Error("an unlinked project does not say so");
+    } finally {
+      if (previousFetch === undefined) delete globalThis.fetch;
+      else globalThis.fetch = previousFetch;
+    }
   });
 
   check("project extras: goal, folders, usage, name/icon and archive are wired", () => {
