@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { resolveConfig } from "./config.js";
 import { defaultThreadsStorage, projectActivity, ProjectRegistry } from "./project.js";
 import { ProjectStore } from "./store.js";
@@ -27,8 +28,19 @@ import { loadSettings, saveSettings } from "./settings.js";
 import { kbIndexText, loadKb, loadKbSync } from "./kb.js";
 import { boardContextText, boardView, convergeThreads, loadBoard, loadBoardSync } from "./board.js";
 import { digestText, eventsOf, loadNotes, loadNotesSync } from "./digest.js";
-import { probeThreads, profileInstallState, readInstalledVersion, threadsCapability } from "./threads-probe.js";
+import { probeThreads, profileInstallState, readInstalledVersion, registrySignal, threadsCapability } from "./threads-probe.js";
 import { installThreads, threadsInstallPlan } from "./threads-install.js";
+import {
+  OWNER_UNKNOWN,
+  OWNER_UPSTREAM,
+  OWNER_VENDORED,
+  VENDORED_THREADS_COMMIT,
+  VENDORED_THREADS_CONFIG,
+  VENDORED_THREADS_VERSION,
+  loadVendoredThreads,
+  profileDependencyState,
+  vendorDecision
+} from "./threads-vendor.js";
 
 export const name = "dsh-claude-project-ui";
 // webServer is declared because Cordis refuses `ctx.get("webServer")` / `ctx.webServer`
@@ -163,6 +175,64 @@ export async function apply(ctx, config) {
     }
   };
 
+  // ---- the vendored discussion-thread half (vendor/dsh-threads) ----
+  //
+  // One package, a complete experience: this package carries
+  // @kyf-eng/dsh-threads@0.2.0 itself instead of asking the user to install it.
+  // The decision is taken once, before anything opens `dsh_threads`: when the
+  // real package is enabled in this profile we yield and never touch the domain,
+  // because a second owner is DomainError('already-open') at best and a duplicate
+  // UI at worst (docs/vendoring-feasibility.md). An unreadable profile yields too.
+  const vendor = { decision: null, mounted: false, error: null };
+  /** The running profile's directory; "" when it cannot be named (the decision then yields). */
+  const profileDir = () => {
+    const known = runtime.profileContext();
+    if (typeof known?.dir === "string" && known.dir.length > 0) return known.dir;
+    // Fallback: the loader points baseUrl at the directory of the config file it
+    // is running, which for a profile IS the profile directory.
+    try {
+      const base = ctx.baseUrl;
+      if (typeof base === "string" && base.length > 0) return fileURLToPath(base);
+    } catch {
+      // still nothing: "unknown" below makes the decision yield
+    }
+    return "";
+  };
+  try {
+    vendor.decision = vendorDecision({
+      profile: profileDependencyState(profileDir()),
+      domainOpen: runtime.storageDomain()?.get?.("dsh_threads") !== undefined,
+      runtimeRegistered: registrySignal(lookupRegistry(ctx))
+    });
+  } catch (error) {
+    vendor.decision = { mount: false, owner: OWNER_UNKNOWN, reason: "probe-failed" };
+    warn("cannot decide whether to mount the vendored dsh-threads: " + String(error));
+  }
+  if (vendor.decision.mount === true) {
+    // Lazy import: a profile that runs the real package never reads these bytes,
+    // and a broken copy degrades to "no thread half" instead of failing us.
+    try {
+      ctx.plugin(await loadVendoredThreads(), VENDORED_THREADS_CONFIG);
+      vendor.mounted = true;
+      info("vendored @kyf-eng/dsh-threads " + VENDORED_THREADS_VERSION + " mounted (" + vendor.decision.reason + ")");
+      breadcrumb("vendored threads mounted: " + vendor.decision.reason);
+    } catch (error) {
+      vendor.error = error;
+      warn("the vendored dsh-threads did not mount: " + String(error));
+      breadcrumb("vendored threads failed: " + String(error));
+    }
+  } else {
+    info("discussion threads come from the installed @kyf-eng/dsh-threads (" + vendor.decision.reason + ")");
+    breadcrumb("vendored threads yielded: " + vendor.decision.reason);
+  }
+  /** Who owns the thread half right now — the board says this instead of guessing. */
+  const threadsOwner = () => {
+    if (vendor.mounted) return OWNER_VENDORED;
+    if (vendor.decision?.owner === OWNER_UPSTREAM) return OWNER_UPSTREAM;
+    // Mounted-to-be but the import failed: nothing owns it.
+    return OWNER_UNKNOWN;
+  };
+
   // ---- browser half: read-only JSON the board panel fetches ----
   // Registered on the web server when this profile has one (the web GUI does).
   // Optional on purpose: headless / tui profiles load this plugin too.
@@ -264,12 +334,20 @@ export async function apply(ctx, config) {
     // still gets projects/settings/workspaces — nothing else in this route reads it.
     // Which release is installed, best effort: only the profile running this
     // plugin is considered, and an unreadable answer stays null (no remark).
+    // Where the thread half comes from: our own vendored copy, the user's installed
+    // package, or neither. The panel needs this to explain a missing board instead
+    // of blaming the wrong package (see boardState() in src/client.js).
+    const owner = threadsOwner();
     const installedVersion = readInstalledVersion({ profilesDir: resolved.threadsProfilesDir.trim() });
     const threads = threadsCapability(runtime.threads(), {
       projects: out.length,
       // Corroboration only, never a signal: the file also survives an uninstall.
       storageFile: existsSync(registry.path),
-      version: installedVersion.version
+      // A vendored copy has no npm record in the profile, so it reports its own
+      // version — the panel then knows it was checked against the baseline.
+      version: owner === OWNER_VENDORED ? VENDORED_THREADS_VERSION : installedVersion.version,
+      owner,
+      reason: vendor.decision?.reason ?? null
     });
     return {
       projects: out,
@@ -327,6 +405,58 @@ export async function apply(ctx, config) {
   } catch (error) {
     warn("cannot register the board route: " + String(error));
     breadcrumb("route failed: " + String(error));
+  }
+
+  // ---- who owns the discussion threads (the browser half's gate) ----
+  //
+  // The client bundle carries both halves, so it has to ask before it mounts the
+  // vendored one: "vendored" means mount, anything else means leave the thread
+  // tabs to whoever owns them. A deliberately tiny route, because the panel asks
+  // once at page load and must not pay for a full snapshot just to learn this.
+  const RUNTIME_ROUTE = "/project-hub/runtime";
+  try {
+    const webServer = ctx.webServer;
+    if (webServer !== undefined && webServer !== null && typeof webServer.register === "function") {
+      const off = webServer.register({
+        kind: "exact",
+        path: RUNTIME_ROUTE,
+        handler: async (req, res) => {
+          try {
+            const owner = threadsOwner();
+            const threads = runtime.threads();
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+            res.end(
+              JSON.stringify({
+                ok: true,
+                threads: {
+                  owner,
+                  reason: vendor.decision?.reason ?? null,
+                  // `installed` is the live probe: "a provider is running now". The
+                  // board's own payload adds the project count and the storage
+                  // corroboration on top of it.
+                  installed: owner === OWNER_VENDORED || threads.installed === true,
+                  version: owner === OWNER_VENDORED ? VENDORED_THREADS_VERSION : null
+                },
+                vendored: {
+                  version: VENDORED_THREADS_VERSION,
+                  commit: VENDORED_THREADS_COMMIT,
+                  mounted: vendor.mounted,
+                  error: vendor.error === null ? null : String(vendor.error?.message ?? vendor.error)
+                }
+              })
+            );
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: String(error?.message ?? error) }));
+          }
+        }
+      });
+      if (typeof off === "function") ctx.effect?.(() => off, "dsh-claude-project-ui: runtime route");
+      breadcrumb("runtime route registered at " + RUNTIME_ROUTE);
+    }
+  } catch (error) {
+    warn("cannot register the runtime route: " + String(error));
+    breadcrumb("runtime route failed: " + String(error));
   }
 
   // ---- mounts: add / remove an auxiliary folder (the panel's only write path) ----

@@ -94,8 +94,15 @@ export function threadsCapability(probe, options = {}) {
   const projects = Number.isFinite(options?.projects) ? Math.max(0, Math.trunc(options.projects)) : 0;
   const storageFile = options?.storageFile === true;
   const version = typeof options?.version === "string" && options.version.length > 0 ? options.version : null;
+  // Who provides the thread half: this package's own vendored copy, the user's
+  // installed @kyf-eng/dsh-threads, or nobody. Kept separate from `installed`
+  // because "our copy is running" and "their package is running" need different
+  // advice from the panel (see src/threads-vendor.js).
+  const owner = options?.owner === "vendored" || options?.owner === "upstream" ? options.owner : "unknown";
   return {
-    installed,
+    installed: installed || owner === "vendored",
+    owner,
+    reason: typeof options?.reason === "string" && options.reason.length > 0 ? options.reason : null,
     // Raw signals: the panel does not need them, the tests do.
     signals: {
       domain: probe !== null && typeof probe === "object" && probe.domain === true,

@@ -8,8 +8,9 @@
 点开一个项目，它名下的讨论串与任务就展开在下面，不用再进一层。每个项目还能挂**多个辅助文件夹**
 （macOS 走系统原生文件夹选择器），讨论串的**回报自动汇总成看板任务**。面板中英双语、设置就在面板里改。
 
-> `@kyf-eng/dsh-threads` 是**可选**前置：装了共存不冲突；没装也能用知识库、上下文简报和项目文件夹，
-> 面板会提示装上它才有讨论串与任务（见 [兼容性](#兼容性)）。
+> **0.5.1 起，讨论串能力已经内含**（vendored `@kyf-eng/dsh-threads` 0.2.0，MIT）：装这一个包就有完整的
+> 项目 / 讨论串 / 任务，**不用再装第二个包**。如果你自己也装了并**启用**了上游 `@kyf-eng/dsh-threads`，
+> 本插件会让路（不重复注册、不抢存储域），两包并存也不会打架——见 [兼容性](#兼容性)。
 
 ## 致谢 / Credits
 
@@ -19,10 +20,16 @@
 （一屏三态）、多辅助文件夹挂载、上下文简报与知识库、回报自动汇总成任务、中英双语与面板内设置——
 是**在其之上补**，不是重写。
 
-我们没有把它的代码搬进来（不是 vendor）：它作为独立包由你安装、版本由你决定；**内嵌在客户端侧不可行**
-（DSH 一个包只能有一个 client bundle），技术原因与文件:行证据见
-[`docs/vendoring-feasibility.md`](docs/vendoring-feasibility.md)，完整的第三方声明见
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+**从 0.5.1 起，本包内含它的代码**（真实的重分发，不是「在其之上」的客套）：`vendored at 469f32c`
+（fork tag `v0.2.0-baseline` = npm `0.2.0`，逐个文件 sha256 核对），MIT，`Copyright (c) 2026 fky`。
+许可原文逐字节保存在 [`vendor/dsh-threads/LICENSE`](vendor/dsh-threads/LICENSE)，来源、逐字节哈希与
+**我们对它做的 7 处改动**清单在 [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md)，
+完整的第三方声明在 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+
+为什么是「合并进我们唯一的 client bundle」而不是「直接作为第二个插件装进来」：DSH 一个包只能有一个
+client 入口（`exports["./client"]`），所以上游的浏览器半边只能内联进我们的那一个 bundle；宿主半边则被
+我们 `import` 后挂在自己的作用域里。技术原因与文件:行证据见
+[`docs/vendoring-feasibility.md`](docs/vendoring-feasibility.md)。
 
 ## 三个最能打的
 
@@ -37,12 +44,12 @@
 | Claude Projects 里 | 这里 |
 |---|---|
 | 项目列表，进项目才看得到会话 | 侧栏「项目看板」一屏铺开所有项目：当前项目置顶卡，其余按活跃度倒序，每行带讨论串数 / 任务数 / 最近活动 |
-| 项目里的会话 | 讨论串（由 dsh-threads 提供，可选；没装也能用知识库、简报与文件夹） |
+| 项目里的会话 | 讨论串（讨论串能力随包自带，不需要另装；知识库、简报与文件夹也照常） |
 | Project instructions / project knowledge | 项目说明注入每个讨论串 + 知识库 `kb_*` + 每轮带上来的项目简报 |
 | 一个项目一个工作目录 | 主文件夹之外可挂多个辅助文件夹（系统原生选择器，按会话授权沙箱） |
 | 自己记待办 | 看板任务；讨论串回报自动汇总，按 `threadId` 去重 |
 
-这不是逐项复刻——两个是不同产品：本插件跑在 DeepSeek Harness 上，`@kyf-eng/dsh-threads` 可选。
+这不是逐项复刻——两个是不同产品：本插件跑在 DeepSeek Harness 上，讨论串能力已内含（vendored `@kyf-eng/dsh-threads`，MIT）。
 逐条差异见下文 [比 Claude Projects 多出的东西](#比-claude-projects-多出的东西)。
 
 ## 强化了 lead 与 thread 的分工
@@ -81,11 +88,11 @@
 | 多目录挂载 | 一个项目一个工作目录 | 项目可再挂多个辅助文件夹：每个会话登记为沙箱可写根（宿主提供沙箱策略时），新会话的提示里直接给绝对路径，`kb_add` 只在主文件夹与已挂载目录里取文件 |
 | 文件夹入口 | 项目设置一处 | 三个入口共用同一个弹窗、同一条写入路径：看板卡「更换…」、设置页逐项目一行、讨论串设置里的「⚙ 更多文件夹⋯」 |
 | 看板设置 | 没有看板设置 | 看板右上 ⚙：语言、显示已解决/已归档、回报汇总、「其他项目」卡片默认折叠/展开、排序、文件夹管理——改完立即生效，存在本插件自己的 `settings.json` 里，不改配置、不重启 |
-| 中英切换 | 界面语言跟随应用 | 118 条文案中英各一份，可在 ⚙ 里锁定中文或 English，切换当下重渲染，不用改 `cordis.yml` |
+| 中英切换 | 界面语言跟随应用 | 119 条文案中英各一份，可在 ⚙ 里锁定中文或 English，切换当下重渲染，不用改 `cordis.yml` |
 | 回报变任务 | 没有跨会话任务看板 | 讨论串每轮回报按 `threadId` 幂等汇总成任务（done / doing / pending / blocked），已解决的讨论串不再生成新任务 |
 | 选文件夹 | 建项目或换目录时选一次 | 切换主文件夹、每次加辅助文件夹都能弹系统原生选择框（Desktop 走 Electron 对话框，其余环境走宿主 picker）；拿不到选择器就不渲染按钮，手输路径照旧 |
 
-这不是「替代 Claude Projects」——两个是不同产品（本插件运行在 DeepSeek Harness 上，dsh-threads 是可选前置），
+这不是「替代 Claude Projects」——两个是不同产品（本插件运行在 DeepSeek Harness 上，讨论串能力已内含），
 表里只说明同类需求在这里怎么解；没有代码支撑的对比不写。
 
 ## 功能
@@ -288,7 +295,7 @@ hover 背景 `rgba(127,127,127,0.06)`、**不用大阴影**、字号 12/13、路
 设置页、注入按钮会立刻重渲染。
 
 面板、弹窗、设置页和注入按钮的**所有**文案都在 `src/client.js` 的 `MESSAGES.zh` / `MESSAGES.en` 两张表里
-（各 118 个 key；测试会校验两侧 key 完全一致、没有空文案、并且没有「表里有但没地方用」的 key）：
+（各 119 个 key；测试会校验两侧 key 完全一致、没有空文案、并且没有「表里有但没地方用」的 key）：
 
 - 语言来自 DSH 的 **locale 服务**（`dsh-client-locale`）：`ctx.locale.getLocale()` 读当前语言、
   `ctx.on("locale/change")` 跟随切换、`ctx.locale.register("project-hub", { zh, en })` 登记字典。
@@ -301,27 +308,42 @@ hover 背景 `rgba(127,127,127,0.06)`、**不用大阴影**、字号 12/13、路
 
 **运行环境**：DeepSeek Harness `>=0.2.1-rc.2 <0.3.0`；Web GUI 有侧栏，`tui` / headless 退化成 `/hub board`。
 
-### `@kyf-eng/dsh-threads` 是可选的
+### 两个档：内置那份 / 你自己装的上游
 
-**装不装都能用；两个包同时装也共存，不打架。** dsh-threads 提供「项目 + 讨论串」本身，本插件补的是它上面那层界面与上下文。少了它，看板少一半内容，其余照常。
+**默认（绝大多数人）：只装本插件就完整。** 本包内含 `@kyf-eng/dsh-threads` 0.2.0（vendored，MIT），
+讨论串、项目、任务、侧栏讨论串列表全都在。
 
-| 能力 | 没装 dsh-threads | 装了 dsh-threads |
-|---|---|---|
-| 知识库（`kb_*`）、`context_brief` / `/hub brief`、`hub_note` | ✅ 可用（数据在本插件自己的 `~/.dsh/project-hub/`） | ✅ 可用 |
-| 项目文件夹 / 辅助文件夹挂载、设置页逐行修改 | ✅ 可用（工作区列表照常） | ✅ 可用 |
-| 看板里的讨论串与任务卡片 | ❌ 没有数据来源 | ✅ 正常 |
-| 切换项目主文件夹 | ⚠ 没有项目记录可改 | ✅ 项目记录 + workspace 记录一起改 |
+**第二档（自己装了并启用上游）：本包让路。** 如果 profile 的 `package.json` 里 `@kyf-eng/dsh-threads`
+被列进了 `dsh.profile.bundles`，说明 DSH 会加载它，那么本包**不挂载**内置那份——宿主半边不 import、
+浏览器半边不注册。原因不是客气：同一个 `dsh_threads` 存储域不允许两个注册者
+（第二个 `open` 直接 `DomainError('already-open')`），同一套槽位也不允许两份 UI。
 
-**没装时面板会怎样**：侧栏「项目看板」里是一条提示——**未检测到 @kyf-eng/dsh-threads**，说明装上它才会出现讨论串和任务，并列出「现在就能用」的几项（知识库、上下文简报、项目文件夹），最后给出在 DSH 插件市场里搜索安装的指引。它**不会**显示「还没有 dsh-threads 项目」——那句只在「装了、但确实还没建项目」时出现。没装时也不报错、不刷警告日志，`/hub`、设置页与知识库完全不受影响。
+| 档 | 谁提供讨论串 | 数据文件 | 为什么这样 |
+|---|---|---|---|
+| 只装本插件 | 本包内置的那份（0.2.0） | `~/.dsh/storages/dsh_threads.json` | DSH 一个包只能有一个 client 入口，所以内置那份合并进本包唯一的 bundle |
+| 本插件 + 启用上游 | 你的上游包，本包让路 | **同一个文件、同一套格式** | 双注册会硬报错；同一个域只许一个主人 |
+| 本插件 + 上游装了但没启用 | 本包内置的那份 | 同上 | `dependencies` 里有、`bundles` 里没有 = 没启用，内置那份接管 |
 
-**宿主怎么判断**（`src/threads-probe.js`）：不看存储文件在不在——装了但没建项目照样没有这个文件，卸载之后文件也还留在磁盘上。判断用两个独立信号：
+**宿主怎么判定「该让路」**（`src/threads-vendor.js` 的 `vendorDecision()`，纯函数、有测试）：
 
-1. `storageDomain.get("dsh_threads")` 有没有句柄：dsh-threads 在自己的 `apply` 里打开并持有它，本插件从不自己打开这个域；
-2. Cordis 插件注册表（`ctx.registry`）里有没有 `name` 为 `dsh-threads` 的插件运行时。
+1. profile 清单里 `@kyf-eng/dsh-threads` 在 `dsh.profile.bundles` 里 → 让路（`profile-bundled`）；
+2. `storageDomain.get("dsh_threads")` 已经有句柄 → 让路（`domain-open`，覆盖手写配置插的 Loader 行）；
+3. Cordis 注册表里已有 `dsh-threads` 运行时 → 让路（`runtime-registered`）；
+4. **清单读不到 / 说不清 → 也让路**（`profile-unknown`）。宁可少一块讨论串，也不能双注册崩掉；
+   这时看板面板会说明「讨论串由你已启用的上游包提供」，不会假装没有。
 
-任一为真即算装了；两个都读不到按「没装」处理，且探测永不抛异常。信号是每次请求时现读的，所以装/卸 dsh-threads 不需要重载本插件。
+**浏览器半边怎么跟着走**：client bundle 里两套代码都在，所以它先读本插件自己的
+`GET /project-hub/runtime`（`threads.owner` 是 `vendored` / `upstream` / `unknown`）。只有
+`vendored` 才挂载内置那份；读不到或超时（2.5s）一律不挂——面板照常，讨论串那半留给真正的主人。
 
-**同时装为什么不会冲突**：两个包的 `cordis.patch.yml` 各插一条 entry，id 分别是 `dsh-threads` 与 `dsh-claude-project-ui`（cordis 的 patch id 是全局的，所以这里必须不同），互不覆盖；客户端注入的槽位 key/id 也各带前缀（上游是 `@kyf-eng/dsh-threads` / `dsh-threads-*` / locale `dshThreads`，本插件是 `project-hub` / `project-folders` / `project-hub-folders`），因此两个页签、两个会话头部按钮都会各出现一次，不会重复注册同一个 key。
+**数据兼容**：内置那份与上游写同一个 `dsh_threads` 存储域、同一个文件、同一套表
+（`threads` / `projects` / `mains` / `proposals`），所以两档之间切换不丢数据。隔离环境实测：
+把真实的 388KB `dsh_threads.json` 拷进一个干净 profile，只装本包 → 看板读出 28 个项目、8 个有讨论串；
+再装上并启用上游重启 → 同一份数据、同样 28 个项目。
+
+**已知限制**：如果你的上游包在 `bundles` 里但 Loader 行被 `disabled: true` 了，本包仍按「让路」处理
+（读不到行级禁用状态），于是两侧都不提供讨论串。处理办法：重新启用那一行，或把它从 `bundles` 里移除。
+
 
 ### 和 dsh-threads 的分工
 
@@ -356,14 +378,23 @@ commit `469f32c`（npm 0.2.0 发布包里的 5 个文件与它逐字节一致，
   `dsh plugin --profile <name> add 'github:lanechenhku/dsh-threads#v0.2.0-baseline'`，
   或在 profile 的 `package.json` 里写 `"@kyf-eng/dsh-threads": "github:lanechenhku/dsh-threads#v0.2.0-baseline"`。
   包名不变，换的只是安装来源。
-- **一键装（桌面版也行）**：装好本插件后打开侧栏「项目看板」，没检测到 dsh-threads 时提示里有个按钮，
-  点两次（第二次是确认写入本机 profile）就装好钉版并启用——DSH 自己跑 pnpm、写 `dsh.profile.bundles`、
-  失败自动回滚，桌面版通常**不用重启**（HMR）。已经装过任何版本的话按钮不会出现（直接跳过）；
+- **一键装上游：兜底，不是常规路径**。0.5.1 起讨论串能力已内含，所以这个入口**默认不出现**；
+  只有一种异常态会露出来——profile 清单里选了上游（于是本插件让路），但上游的 Loader 行实际没加载
+  （比如行被禁用、装坏了、或改了 `bundles` 没重启）。这时侧栏「项目看板」会显示「讨论串由你已启用的
+  上游包提供，但它没有加载」，并给一个按钮：点两次（第二次是确认写入本机 profile）装好钉版并启用——
+  DSH 自己跑 pnpm、写 `dsh.profile.bundles`、失败自动回滚。已经装过任何版本时按钮不出现（直接跳过）；
   只差「启用」时按钮变成「包已经在了，一键启用」。原理与证据见
   [`docs/two-installs-problem.md`](docs/two-installs-problem.md)。
 - **装了别的版本**：看板上方会出现一行提示「已安装的 dsh-threads 是 X；本插件只在 0.2.0 上验证过，行为可能不同」——
   只是提示，不报错、不拦着用；读不到版本就什么都不说（不猜）。
 - **发现不兼容**：欢迎开 issue，同时记进 CHANGELOG / `docs/dsh-threads-baseline.md`；回退到钉版即可。
+
+## 隐私与数据
+
+- **会读**：`~/.dsh/storages/dsh_threads.json`（项目 / 讨论串 / 任务与回报的元数据）、运行中 profile 的 `package.json` 与 cordis 配置（判断上游装没装、启没启用、一键安装按钮要不要露）、以及你**显式挂载**的工作区目录。
+- **不会做**：没有任何外联、遥测或上报。内嵌的 dsh-threads 0.2.0 已逐行审计：**零**个 http 请求；唯一的 `fetch` 是同源 `api/dsh-threads`；唯一的子进程是 `execFile('git')`（rev-parse / cat-file / worktree / branch）。
+- **数据在哪**：全是本机文件，不上传；沙箱授权由 DSH 决定，插件不自行扩权（辅助文件夹只在 `workspace-write` 下拿可写根）。
+- **一个诚实的边界**：`dsh_threads.json` 是**全局**的、不随 profile 隔离，所以本机所有项目的名称 / 路径 / 讨论串标题在这个插件进程里都可见（看板本来就要把它们铺出来）。介意就用不同的 `DSH_HOME` 分开跑。
 
 ## 安装
 
@@ -516,6 +547,26 @@ dsh plugin --profile web add dsh-claude-project-ui
 
 2026-12-01（0.4.4）：`node test/harness.mjs` **61 项**全绿（新增 7 项：两个探测信号各自成立、无 dsh-threads 的宿主照常加载且零警告、patch id 不冲突、面板三态、槽位 id 不与上游重名、版本探测只看运行中的 profile、版本不符只提示不拦），`node test/spec-check.mjs` 通过。
 
+## 开发（本仓库）
+
+本仓库**没有编译步骤**：`exports` 直接指向 `src/`，浏览器半边就是手写的 `src/client.js`。
+唯一由脚本生成的东西是它里面那段内嵌的上游代码：
+
+```sh
+npm test              # 宿主检查 + 浏览器半边检查 + 内嵌核对（test/harness.mjs, test/client-checks.mjs, test/vendor-checks.mjs）
+npm run sync-client   # 按 vendor/dsh-threads/dist/client.js 重新生成内联段（含 7 处补丁）
+npm run check-client  # 只检查内联段是否过期（不写文件；prepublishOnly 会跑）
+node test/spec-check.mjs  # 工具定义 vs 宿主 DSL
+```
+
+- **内联段的位置**：`src/client.js` 里 `BEGIN VENDORED …` / `END VENDORED …` 两行注释之间，**不要手改**。
+- **改了会怎样**：手改了内联段 → `npm test` 里 `vendor: re-running the sync script changes nothing` 失败；
+  `vendor/dsh-threads/` 的文件被改 → 对应的 sha256 检查失败。
+- **补丁在哪**：`scripts/sync-client.mjs` 的 `PATCHES` 表，每条 = 一个只出现一次的锚点 + 为什么。
+  上游换版本时锚点找不到就报错，不会静默少打一条。
+- **换上游版本**：见 [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md) 的「重新同步」一节：
+  拷新文件 → `npm run sync-client` → `npm test`（哈希、漂移、补丁锚点会一起检查）。
+
 ## 与 Team 模式的关系
 
 Team 模式的任务板属于**单个会话的 subagent 树**；本插件的看板属于**一个 dsh-threads 项目**（主对话 + 它的所有讨论串）。两者互补，不会互相写入。
@@ -538,9 +589,10 @@ expand right below it — no extra level to click through. A project can also mo
 folders** (picked with the OS folder chooser), and each thread's **report rolls up into a board task**.
 Bilingual panel; settings live in the panel.
 
-> `@kyf-eng/dsh-threads` is an **optional** prerequisite: install both and they coexist; without it the
-> knowledge base, context briefs and project folders still work, and the panel says threads and tasks
-> appear once it is installed (see [Compatibility](#compatibility)).
+> **Since 0.5.1 the thread capability is built in** (vendored `@kyf-eng/dsh-threads` 0.2.0, MIT): one
+> package gives you the full project / thread / task experience, **no second install required**. If you also
+> installed and enabled upstream `@kyf-eng/dsh-threads`, this plugin steps aside (no duplicate registration,
+> no fighting over the storage domain) — see [Compatibility](#compatibility).
 
 ## Credits
 
@@ -551,10 +603,17 @@ project board (projects / threads / tasks on one page), multiple extra folders p
 the knowledge base, thread reports rolled into tasks, and the bilingual panel with in-app settings — added
 **on top of** it, not a rewrite.
 
-We do not redistribute its code (this is not a vendored copy): it is a separate package you install, at the
-version you choose. **Vendoring is not possible on the client side** (a DSH package can serve exactly one client
-bundle); the file-and-line evidence is in [`docs/vendoring-feasibility.md`](docs/vendoring-feasibility.md) and the
-full third-party statement in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+**Since 0.5.1 this package contains its code** — a real redistribution, not just "built on top":
+`vendored at 469f32c` (fork tag `v0.2.0-baseline` = npm `0.2.0`, every file pinned by sha256), MIT,
+`Copyright (c) 2026 fky`. The license text is kept byte for byte in
+[`vendor/dsh-threads/LICENSE`](vendor/dsh-threads/LICENSE); the provenance, hashes and the **7 changes we
+made** are listed in [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md), and the full
+third-party statement is in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+Why merge into our single client bundle instead of loading it as a second plugin: a DSH package can serve
+exactly one client entry (`exports["./client"]`), so upstream's browser half can only live inside ours, while
+the host half is `import`ed and mounted in our own scope. The file-and-line evidence is in
+[`docs/vendoring-feasibility.md`](docs/vendoring-feasibility.md).
 
 ## Three things it does best
 
@@ -569,7 +628,7 @@ Same needs, an existing shape in Claude Projects; in DeepSeek Harness the shape 
 | In Claude Projects | Here |
 |---|---|
 | A project list; sessions only after opening one | Every project on one "Project board" page: current project pinned on an accent card, the rest by last activity, each row carrying thread count / task count / last active |
-| Sessions inside a project | Threads (provided by dsh-threads, optional; knowledge, briefs and folders work without it) |
+| Sessions inside a project | Threads (built in, no second install; knowledge, briefs and folders work the same way) |
 | Project instructions / knowledge | Project rules injected into every thread + the `kb_*` knowledge base + the brief attached to each thread |
 | One working directory per project | Extra folders beyond the main folder (OS folder chooser, per-session sandbox grants) |
 | Keeping your own todo list | Board tasks; thread reports roll up automatically, deduplicated by `threadId` |
@@ -620,11 +679,11 @@ actually implements, one line each; the sections below carry the detail.
 | Extra folders | One working directory per project | A project can mount extra folders: each session gets them as writable sandbox roots (when the host exposes a sandbox policy), new sessions are told the absolute paths, and `kb_add` only reads inside the main folder or a mounted one |
 | Folder entry points | Project settings only | Three entries share one dialog and one write path: "Change…" on the board card, one row per project on the settings page, and "⚙ More folders…" in dsh-threads' own settings card |
 | Board settings | None | ⚙ at the top of the board: language, show resolved/archived, roll reports into tasks, other cards collapsed/expanded by default, sort, folder management — applied immediately and stored in this plugin's own `settings.json`, no config edit, no restart |
-| Bilingual | UI follows the app language | 118 strings in both tables; pin 中文 or English in ⚙ and the panel re-renders at once, no `cordis.yml` edit |
+| Bilingual | UI follows the app language | 119 strings in both tables; pin 中文 or English in ⚙ and the panel re-renders at once, no `cordis.yml` edit |
 | Reports become tasks | No cross-session task board | Each thread report becomes a task, deduplicated by `threadId` (done / doing / pending / blocked); resolved threads stop creating new ones |
 | Choosing a folder | Pick once when creating or moving a project | Both the main-folder switch and every "add extra folder" can open the OS folder chooser (Electron dialog on Desktop, the host picker elsewhere); with no chooser the button is not rendered and a typed path still works |
 
-Not a claim of replacement: this plugin runs on DeepSeek Harness, and dsh-threads is an optional prerequisite.
+Not a claim of replacement: this plugin runs on DeepSeek Harness, and the thread capability is now built in (vendored `@kyf-eng/dsh-threads`, MIT).
 The table only says how the same needs are solved here; anything without code behind it is left out.
 
 ## Features
@@ -853,7 +912,7 @@ records, whose settings panel syncs after a restart.
 No reload: this plugin's panel, dialog, settings page and injected button re-render immediately.
 
 Every string the panel, the dialog, the settings page and the injected button show lives in the
-`MESSAGES.zh` / `MESSAGES.en` tables in `src/client.js` (118 keys each; a test asserts both sides carry
+`MESSAGES.zh` / `MESSAGES.en` tables in `src/client.js` (119 keys each; a test asserts both sides carry
 exactly the same keys, no empty copy, and no key that nothing shows):
 
 - The language comes from DSH's **locale service** (`dsh-client-locale`): `ctx.locale.getLocale()` reads the
@@ -868,42 +927,47 @@ exactly the same keys, no empty copy, and no key that nothing shows):
 
 **Runtime**: DeepSeek Harness `>=0.2.1-rc.2 <0.3.0`; the sidebar exists in the Web GUI, and `tui` / headless fall back to `/hub board`.
 
-### `@kyf-eng/dsh-threads` is optional
+### Two tiers: the built-in copy, or your own upstream
 
-**Install it or don't — both work, and installing both packages side by side does not fight.** dsh-threads
-owns the "project + thread" layer itself; this plugin adds the UI and context on top. Without it you lose
-half of the board and everything else keeps working.
+**Default (almost everyone): this package alone is complete.** It contains `@kyf-eng/dsh-threads` 0.2.0
+(vendored, MIT) — threads, projects, tasks and the sidebar thread list are all here.
 
-| Capability | Without dsh-threads | With dsh-threads |
-|---|---|---|
-| Knowledge base (`kb_*`), `context_brief` / `/hub brief`, `hub_note` | ✅ works (data lives in this plugin's own `~/.dsh/project-hub/`) | ✅ works |
-| Project folders / extra-folder mounts, per-row changes on the settings page | ✅ works (the workspace list is still there) | ✅ works |
-| Threads and task cards on the board | ❌ nothing to show | ✅ normal |
-| Switching a project's main folder | ⚠ no project record to move | ✅ moves the project record and the workspace record together |
+**Second tier (you installed and enabled upstream): this plugin steps aside.** When the profile's
+`package.json` lists `@kyf-eng/dsh-threads` in `dsh.profile.bundles`, DSH loads it, so this plugin mounts
+neither half of the built-in copy — the host half is not imported and the browser half is not registered.
+That is not politeness: a `dsh_threads` storage domain allows one owner (the second `open` fails with
+`DomainError('already-open')`), and the same slots must not be registered twice.
 
-**What the panel does without it**: the "Project board" tab shows one notice — **@kyf-eng/dsh-threads not
-detected** — saying threads and tasks appear once it is installed, listing what works right now (knowledge
-base, context brief, project folders), and pointing at the DSH plugin market to install it. It does **not**
-show "No dsh-threads projects yet" — that line is only accurate when the plugin is installed and you have no
-projects. Nothing throws, no warnings are logged, and `/hub`, the settings page and the knowledge base are
-unaffected.
+| Tier | Who provides threads | Data file | Why |
+|---|---|---|---|
+| Only this package | the built-in copy (0.2.0) | `~/.dsh/storages/dsh_threads.json` | a DSH package serves one client entry, so the built-in half is merged into our bundle |
+| This package + upstream enabled | your upstream package, ours steps aside | **the same file, the same format** | double registration is a hard error; one domain, one owner |
+| This package + upstream installed but not enabled | the built-in copy | same | saved in `dependencies` but absent from `bundles` = not loaded, so ours takes over |
 
-**How the host decides** (`src/threads-probe.js`): not by looking for the storage file — it is absent when
-the plugin is installed with no projects, and it stays on disk after an uninstall. Two independent signals
-are read at request time:
+**How the host decides to step aside** (`vendorDecision()` in `src/threads-vendor.js`, a pure function with
+tests):
 
-1. `storageDomain.get("dsh_threads")` — dsh-threads opens that domain in its own `apply` and holds the
-   handle; this plugin never opens the domain itself;
-2. the Cordis plugin registry (`ctx.registry`) — whether a plugin runtime named `dsh-threads` is registered.
+1. `@kyf-eng/dsh-threads` is listed in `dsh.profile.bundles` → yield (`profile-bundled`);
+2. `storageDomain.get("dsh_threads")` already has a handle → yield (`domain-open`, catches a hand-written
+   loader row);
+3. a `dsh-threads` runtime is already in the Cordis registry → yield (`runtime-registered`);
+4. **the manifest is unreadable / unclear → yield too** (`profile-unknown`). Losing the thread half is a
+   smaller failure than crashing on double registration; the panel then says the threads come from your
+   enabled upstream package instead of pretending there are none.
 
-Either one counts as installed; when neither can be read the answer is "not installed", and the probe never
-throws. Both are read per request, so installing or removing dsh-threads needs no reload of this plugin.
+**How the browser half follows**: both programs are in one bundle, so it first reads this plugin's own
+`GET /project-hub/runtime` (`threads.owner` is `vendored` / `upstream` / `unknown`). Only `vendored` mounts
+the built-in half; anything else — including a 2.5s timeout — leaves it out. The board keeps working either
+way.
 
-**Why the two packages coexist**: each `cordis.patch.yml` inserts one entry, with ids `dsh-threads` and
-`dsh-claude-project-ui` (cordis patch ids are global, so they must differ) — neither overwrites the other.
-The client registrations are prefixed on both sides (upstream `@kyf-eng/dsh-threads` / `dsh-threads-*` /
-locale `dshThreads`; here `project-hub` / `project-folders` / `project-hub-folders`), so both tabs and both
-header buttons appear exactly once instead of one re-registering the other's key.
+**Data compatibility**: both tiers write the same `dsh_threads` domain in the same file with the same tables
+(`threads` / `projects` / `mains` / `proposals`), so switching tiers loses nothing. Verified in an isolated
+profile: a copy of the real 388 KB `dsh_threads.json` with only this package installed gave 28 projects, 8
+with threads; installing and enabling upstream on top gave the same 28 projects from the same file.
+
+**Known limitation**: if your upstream package is in `bundles` but its loader row is `disabled: true`, this
+plugin still yields (it cannot read the row-level disable flag), so neither side provides threads. Fix:
+re-enable the row, or remove the package from `bundles`.
 
 ### What each plugin owns
 
@@ -940,17 +1004,27 @@ release commit `469f32c` (the five files npm 0.2.0 publishes match it byte for b
 - **Installing the pinned build**: `dsh plugin --profile <name> add 'github:lanechenhku/dsh-threads#v0.2.0-baseline'`,
   or in the profile's `package.json`: `"@kyf-eng/dsh-threads": "github:lanechenhku/dsh-threads#v0.2.0-baseline"`.
   The package name stays the same; only the install source changes.
-- **One click instead (Desktop included)**: after installing this plugin, open the sidebar's project board. While
-  dsh-threads is missing, the notice carries a button: click twice (the second click confirms writing into this
-  machine's profile) and the pinned build is installed and enabled — DSH runs pnpm, appends
-  `dsh.profile.bundles`, rolls back on failure, and on Desktop usually needs no restart (HMR). If any version is
-  already installed the button is not offered at all; when only "enable" is missing it reads "The package is here —
-  enable it". See [`docs/two-installs-problem.md`](docs/two-installs-problem.md) for the evidence.
+- **One-click install of upstream: a fallback, not the normal path.** Since 0.5.1 the thread capability is
+  built in, so this entry point does **not** appear by default. It shows up in exactly one abnormal state: the
+  profile manifest selects upstream (so this plugin yields) but upstream's loader row is not actually loaded
+  (row disabled, broken install, or `bundles` edited without a restart). The project board then says the
+  threads come from your enabled upstream package, which is not loading, and offers a button: click twice (the
+  second click confirms writing into this machine's profile) and the pinned build is installed and enabled —
+  DSH runs pnpm, appends `dsh.profile.bundles`, rolls back on failure. If any version is already installed the
+  button is not offered; when only "enable" is missing it reads "The package is here — enable it". See
+  [`docs/two-installs-problem.md`](docs/two-installs-problem.md) for the evidence.
 - **A different version installed**: one line appears above the board — "Installed dsh-threads is X; this plugin
   was verified on 0.2.0 only, behaviour may differ" — a heads-up, not an error, and it blocks nothing. An
   unreadable version says nothing at all.
 - **Found an incompatibility**: open an issue, and we record it in CHANGELOG / `docs/dsh-threads-baseline.md`;
   falling back to the pinned tag always works.
+
+## Privacy & data
+
+- **What it reads**: `~/.dsh/storages/dsh_threads.json` (metadata for projects, threads, tasks and their reports), the running profile's `package.json` and cordis config (whether upstream is installed and enabled, whether the one-click install button applies), and the workspace directories you **explicitly mounted**.
+- **What it never does**: no outbound calls, telemetry or reporting. The vendored dsh-threads 0.2.0 was audited line by line: **zero** http requests; its only `fetch` is the same-origin `api/dsh-threads`; its only child process is `execFile('git')` (rev-parse / cat-file / worktree / branch).
+- **Where the data lives**: local files only, nothing is uploaded; sandbox grants are DSH's decision and this plugin never widens them (extra folders only become `workspace-write` roots).
+- **One honest boundary**: `dsh_threads.json` is **global**, not per-profile, so every project's name, path and thread titles on this machine are visible to this plugin process (the board exists to lay them out). Run different identities under different `DSH_HOME` values if that matters.
 
 ## Install
 
@@ -1115,6 +1189,28 @@ A main-folder switch does not touch this directory: it writes `~/.dsh/storages/d
 | Logic | Pass | `node test/harness.mjs`, 30 checks (changedFiles, hiding rules, rollup idempotency, `/hub doctor`, extraFolders persistence / prompt injection / kb_add path boundary / folder route auth, main-folder switch (both records, backup, refused paths, concurrent writes, rollback), `/hub folder`, the route) |
 
 2026-12-01 (0.4.4): `node test/harness.mjs` **61 checks** pass (7 new: each probe signal on its own, a host without dsh-threads loading with zero warnings, the patch id not colliding, the three panel states, slot ids that do not collide with upstream, the version probe trusting only the running profile, and a version mismatch warning without blocking), and `node test/spec-check.mjs` passes.
+
+## Development (this repository)
+
+There is **no compile step**: `exports` points straight at `src/`, and the browser half is the hand-written
+`src/client.js`. The only generated thing is the vendored upstream block inside it:
+
+```sh
+npm test              # host checks + browser-half checks + vendored integrity
+npm run sync-client   # regenerate the inlined block from vendor/dsh-threads/dist/client.js (+ the 7 patches)
+npm run check-client  # check whether the block is stale (writes nothing; prepublishOnly runs it)
+node test/spec-check.mjs  # tool definitions vs the host DSL
+```
+
+- **Where the block lives**: between the `BEGIN VENDORED …` / `END VENDORED …` comments in `src/client.js`.
+  Do not hand-edit it.
+- **If you do**: `npm test` fails on `vendor: re-running the sync script changes nothing`; editing anything under
+  `vendor/dsh-threads/` fails the pinned sha256 checks.
+- **Where the patches live**: the `PATCHES` table in `scripts/sync-client.mjs` — one unique anchor plus a reason
+  each. A new upstream release that moves the code fails the script instead of silently shipping a half patch.
+- **Updating the vendored release**: see the "re-sync" section of
+  [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md) — copy the new files, `npm run sync-client`,
+  `npm test` (hashes, drift and patch anchors are all checked).
 
 ## Relationship to Team mode
 

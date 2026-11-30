@@ -1,7 +1,7 @@
 {
   "name": "dsh-claude-project-ui",
-  "version": "0.4.4",
-  "description": "想要 Claude Projects 的项目界面？DeepSeek Harness 里就有：侧栏「项目看板」页签把项目、讨论串与任务铺在一屏，每个项目可挂多个辅助文件夹（系统原生选择器），讨论串回报自动变任务。中英双语，dsh-threads 可选。",
+  "version": "0.5.1",
+  "description": "想要 Claude Projects 的项目界面？DeepSeek Harness 里就有：侧栏「项目看板」把项目、讨论串与任务铺在一屏，项目可挂多个辅助文件夹（系统原生选择器），讨论串回报自动变任务。讨论串能力随包自带（内置 dsh-threads，MIT），不需要另装。中英双语。",
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -34,6 +34,8 @@
   },
   "files": [
     "src",
+    "vendor",
+    "scripts",
     "docs",
     "cordis.patch.yml",
     "README.md",
@@ -53,12 +55,59 @@
       "platform": "web",
       "inject": [
         "@deepseek-ai/dsh-client-runtime",
-        "@deepseek-ai/dsh-client-ui-slots"
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-resources",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-workspace"
       ]
     }
   },
   "scripts": {
-    "test": "node test/harness.mjs",
-    "prepublishOnly": "node test/harness.mjs && node test/spec-check.mjs"
+    "test": "node test/harness.mjs && node test/vendor-checks.mjs",
+    "sync-client": "node scripts/sync-client.mjs",
+    "check-client": "node scripts/sync-client.mjs --check",
+    "prepublishOnly": "node scripts/sync-client.mjs --check && node test/harness.mjs && node test/vendor-checks.mjs && node test/spec-check.mjs"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-commands": ">=0.2.1-rc.2 <0.3.0",
+    "@deepseek-ai/dsh-llm": ">=0.2.1-rc.2 <0.3.0",
+    "@deepseek-ai/dsh-storage-domain": ">=0.2.1-rc.2 <0.3.0",
+    "@deepseek-ai/dsh-subagent": ">=0.2.1-rc.2 <0.3.0",
+    "@deepseek-ai/dsh-tools": ">=0.2.1-rc.2 <0.3.0",
+    "@deepseek-ai/schemastery": ">=3.18.5 <4",
+    "zod": "^4.4.3"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-commands": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-storage-domain": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-subagent": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
   }
 }

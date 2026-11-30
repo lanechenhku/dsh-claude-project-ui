@@ -22,7 +22,10 @@ function isTask(value) {
   return value !== null && typeof value === "object" && typeof value.id === "string" && typeof value.subject === "string";
 }
 
-const STATUSES = new Set(["pending", "doing", "blocked", "done"]);
+// `waiting` is the one status that means "the user has to decide something":
+// a thread report with `needs_decision` lands here, and the sidebar's
+// "waiting for you" section reads exactly these tasks (src/client.js bridge).
+const STATUSES = new Set(["pending", "doing", "blocked", "waiting", "done"]);
 
 async function addTaskInner(store, projectId, input) {
   const board = await loadBoard(store, projectId);
@@ -87,7 +90,19 @@ export function boardView(project, threads, board, options = {}) {
       branch: threadBranch(thread),
       report: typeof thread.lastReport?.summary === "string" ? oneLine(thread.lastReport.summary, 80) : null
     })),
-    tasks: board.tasks.map((task) => ({ id: task.id, subject: task.subject, status: task.status, owner: task.owner, note: task.note }))
+    // `threadId` and `updatedAt` ride along for the panel: a "等你" task that came
+    // from a thread report has to point at that thread (the sidebar's waiting
+    // section links rows to the thread they belong to), and the row shows when
+    // the decision was asked for. Neither is used by the prompt text.
+    tasks: board.tasks.map((task) => ({
+      id: task.id,
+      subject: task.subject,
+      status: task.status,
+      owner: task.owner,
+      note: task.note,
+      threadId: typeof task.threadId === "string" && task.threadId.length > 0 ? task.threadId : null,
+      updatedAt: typeof task.updatedAt === "string" ? task.updatedAt : null
+    }))
   };
 }
 
@@ -151,8 +166,15 @@ export function convergeThreads(store, projectId, threads) {
   return serialized(projectId, () => convergeThreadsInner(store, projectId, threads));
 }
 
-/** Map a thread report status onto a board status. */
-const REPORT_STATUS = { done: "done", idle: "pending", running: "doing", failed: "blocked" };
+/**
+ * Map a thread report status onto a board status.
+ *
+ * `needs_decision` is not "in progress on our side": the thread is waiting for
+ * the user, which is what `waiting` says and what the panel's "等你 / Needs you"
+ * pill and the sidebar's "waiting for you" section read. `blocked` stays its own
+ * status — a thread can be blocked on something that is not the user's call.
+ */
+const REPORT_STATUS = { done: "done", idle: "pending", running: "doing", failed: "blocked", needs_decision: "waiting", blocked: "blocked" };
 
 /**
  * Mirror thread reports onto the board as auto tasks, idempotently.

@@ -187,6 +187,24 @@ export async function runClientChecks(check, clientPath) {
   const { resolveLanguage, normalizeClientSettings, sameSettings, SETTINGS_DEFAULTS, settingsStore, panelStore } = helpers;
   const { pickFolderFrom, pickerAvailableFrom, pickerAvailable } = helpers;
 
+  /**
+   * src/client.js without the vendored upstream block.
+   *
+   * The bundle carries two programs now (ours and the vendored threads half, see
+   * vendor/dsh-threads/VENDORED.md). Source-wide assertions — the i18n ledger, the
+   * dialog entry points — must only look at the half this repo writes.
+   */
+  const VENDORED_BEGIN = "// ===== BEGIN VENDORED @kyf-eng/dsh-threads client";
+  const VENDORED_END = "// ===== END VENDORED @kyf-eng/dsh-threads client";
+  const ourSource = () => {
+    const source = readFileSync(clientPath, "utf8");
+    const begin = source.indexOf(VENDORED_BEGIN);
+    const end = source.indexOf(VENDORED_END);
+    if (begin < 0 || end < begin) throw new Error("the vendored block markers are gone from src/client.js");
+    return source.slice(0, begin) + source.slice(end + VENDORED_END.length);
+  };
+  const fullSource = () => readFileSync(clientPath, "utf8");
+
   check("install: the notice offers a click only when a click can work", () => {
     const { installView } = helpers;
     // No payload (older host / first snapshot): no button, no copy fallback.
@@ -641,7 +659,7 @@ export async function runClientChecks(check, clientPath) {
   });
 
   check("i18n: every table key is used, and every used key exists", () => {
-    const source = readFileSync(clientPath, "utf8");
+    const source = ourSource();
     const start = source.indexOf("const MESSAGES = {");
     const end = source.indexOf("/** Which table a language tag resolves to.", start);
     if (start < 0 || end < 0) throw new Error("cannot locate the message tables");
@@ -655,7 +673,7 @@ export async function runClientChecks(check, clientPath) {
     for (const key of [...used]) if (key.endsWith(".")) used.delete(key);
     // Two families are built by concatenation in the components.
     for (const code of ["running", "starting", "idle", "blocked", "waiting", "failed", "stopped", "resolved", "unknown"]) used.add("thread." + code);
-    for (const status of ["pending", "doing", "blocked", "done"]) used.add("status." + status);
+    for (const status of ["pending", "doing", "blocked", "waiting", "done"]) used.add("status." + status);
     const missing = [...used].filter((key) => !Object.hasOwn(MESSAGES.en, key) || !Object.hasOwn(MESSAGES.zh, key));
     if (missing.length > 0) throw new Error("used but missing from a table: " + missing.join(", "));
     const unused = Object.keys(MESSAGES.en).filter((key) => !used.has(key));
@@ -688,7 +706,7 @@ export async function runClientChecks(check, clientPath) {
   });
 
   check("dialog: all three entries drive the one store the overlay renders", () => {
-    const source = readFileSync(clientPath, "utf8");
+    const source = ourSource();
     // Board card, settings project row, settings workspace row, injected button.
     const openers = source.match(/dialogStore\.show(?:Project|Workspace)\(/g) || [];
     if (openers.length < 4) throw new Error("expected at least 4 entry points into the dialog store, found " + openers.length);
@@ -730,6 +748,80 @@ export async function runClientChecks(check, clientPath) {
     if (settingsStore.getSnapshot().sort !== before) throw new Error("a failed write kept the optimistic value");
     if (settingsStore.getSnapshot().saving !== false) throw new Error("saving stayed on after a failure");
     if (typeof settingsStore.getSnapshot().error !== "string") throw new Error("the failure was not recorded for the row");
+  });
+
+  // ---- the sidebar's "waiting for you" section, phase 2 of 0.5.0 ----
+  //
+  // It used to count only upstream's own `dsh-threads-resolved` interaction, so in
+  // practice it was always 0. It is now fed by real signals only: a thread report
+  // that asks a question, and a board task whose status is exactly `waiting`.
+
+  check("waiting rows: only tasks that are exactly \"waiting\" become rows", () => {
+    const board = {
+      projects: [
+        {
+          id: "project-1",
+          tasks: [
+            { id: "b-1", subject: "#2 补文档", status: "waiting", threadId: "session-t2", note: "README 要不要保留英文版？", updatedAt: "2026-11-18T00:20:00.000Z" },
+            { id: "b-2", subject: "自己写的一条", status: "waiting", threadId: null, note: "选 A 还是 B", updatedAt: "2026-11-18T00:30:00.000Z" },
+            // Everything below must stay out: running, blocked, done and an
+            // unknown status are not "the user has to decide".
+            { id: "b-3", subject: "进行中", status: "doing", threadId: "session-t3", note: null, updatedAt: "2026-11-18T00:40:00.000Z" },
+            { id: "b-4", subject: "受阻", status: "blocked", threadId: null, note: null, updatedAt: "2026-11-18T00:40:00.000Z" },
+            { id: "b-5", subject: "完成", status: "done", threadId: null, note: null, updatedAt: "2026-11-18T00:40:00.000Z" },
+            { id: "b-6", subject: "不知道", status: "whatever", threadId: null, note: null, updatedAt: "2026-11-18T00:40:00.000Z" }
+          ]
+        }
+      ]
+    };
+    const rows = helpers.waitingRowsOf(board);
+    const keys = rows.map((row) => row.key);
+    if (keys.length !== 2 || keys[0] !== "task:b-2" || keys[1] !== "session-t2") {
+      throw new Error("unexpected rows (newest first): " + JSON.stringify(keys));
+    }
+    const manual = rows.find((row) => row.key === "task:b-2");
+    if (manual.threadId !== null) throw new Error("a manual task must not claim a thread");
+    if (manual.lastReport.summary !== "选 A 还是 B") throw new Error("the row lost its note");
+    // Thread-shaped on purpose: the vendored waiting section renders these with
+    // its own row component, so the shape is the contract with the patched code.
+    if (manual.boardWaiting !== true) throw new Error("the row is not marked as a board row");
+    if (manual.id !== "task:b-2") throw new Error("row id: " + manual.id);
+    if (manual.n !== 0) throw new Error("a board row must not claim a thread number");
+    if (manual.lastReport.status !== "needs_decision") throw new Error("the row must explain itself as a pending decision");
+    for (const field of ["resolved", "archived", "stopped"]) {
+      if (manual[field] !== false) throw new Error(field + " must be false");
+    }
+    if (manual.worktree !== null) throw new Error("a board row has no worktree");
+    const threaded = rows.find((row) => row.key === "session-t2");
+    if (threaded.threadId !== "session-t2") throw new Error("a converged task must point at its thread");
+    // No snapshot, a broken snapshot and a project without tasks: empty, never a throw.
+    for (const input of [null, undefined, {}, { projects: null }, { projects: [{ tasks: "x" }] }]) {
+      const empty = helpers.waitingRowsOf(input);
+      if (!Array.isArray(empty) || empty.length !== 0) throw new Error("a broken snapshot produced rows: " + JSON.stringify(input));
+    }
+  });
+
+  check("waiting rows: a thread and its converged task are one row", () => {
+    const board = {
+      projects: [
+        { id: "p1", tasks: [{ id: "b-1", subject: "A", status: "waiting", threadId: "session-x", note: null, updatedAt: "" }] },
+        { id: "p2", tasks: [{ id: "b-2", subject: "A again", status: "waiting", threadId: "session-x", note: null, updatedAt: "" }] }
+      ]
+    };
+    const rows = helpers.waitingRowsOf(board);
+    if (rows.length !== 1) throw new Error("the same thread produced " + rows.length + " rows");
+    if (rows[0].key !== "session-x") throw new Error("the row lost its thread id");
+  });
+
+  check("waiting rows: the board's \"等你\" pill exists in both languages", () => {
+    if (helpers.taskStatus("waiting") !== "waiting") throw new Error("the task status was not accepted");
+    if (translate("zh", "status.waiting") !== "等你") throw new Error("zh label: " + translate("zh", "status.waiting"));
+    if (translate("en", "status.waiting") !== "Needs you") throw new Error("en label: " + translate("en", "status.waiting"));
+    // Five statuses, and an unknown one still falls back rather than rendering raw.
+    for (const status of ["pending", "doing", "blocked", "waiting", "done"]) {
+      if (helpers.taskStatus(status) !== status) throw new Error(status + " is not accepted");
+    }
+    if (helpers.taskStatus("nonsense") !== "pending") throw new Error("an unknown status must fall back to pending");
   });
 
   check("dialog store: one dialog, one subject, and a stable snapshot", () => {

@@ -85,7 +85,7 @@ grep -oE '(CHAT_TAB_ID|LIST_TAB_ID|NS|PANEL_ID) *= *"[^"]*"' dist/client.js | so
 ### 5.1 测试
 
 ```sh
-cd /Users/lanechen/Documents/deepseek-harness/default-workspace/dsh-claude-project-ui
+cd <你的仓库目录>/dsh-claude-project-ui
 node test/harness.mjs     # 61 条，含探测两信号 / 无 dsh-threads 宿主零警告 / patch id 不撞 / 面板三态 / 槽位 id 不撞 / 版本探测 / 版本不符只提示
 node test/spec-check.mjs  # 10 个工具定义对照宿主 DSL
 ```

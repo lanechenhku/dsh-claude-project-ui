@@ -1,5 +1,117 @@
 # Changelog
 
+## 0.5.1 — 2026-12-01
+
+**一个包 = 完整体验：内置 `@kyf-eng/dsh-threads`（vendored，MIT，作者 fky），并救活侧栏那块「等待您处理 · 0」。**
+
+相对误发出去的 `0.5.0` 改了三处，再加一项发布卫生：
+
+- `files` 白名单补上 **`scripts/`**（0.5.0 的包里没有它，装包后跑不了 `npm run sync-client`），
+  并加了一条打包清单守卫（`test/vendor-checks.mjs`）；
+- **第二阶段「等待您处理」的全部改动**都在这一版里（0.5.0 是从开发中途的工作区打出去的，没有它）；
+- **description 跟着内嵌改了**：不再写「dsh-threads 可选」，改成「讨论串能力随包自带（内置 dsh-threads，MIT），
+  不需要另装」（本文件末尾附最终文本与字符数）；
+- **README 新增「隐私与数据 / Privacy & data」一节**（中英对称，8 行）：会读什么、不会做什么（零外联 /
+  零遥测；内嵌 dsh-threads 的 `fetch` 只有同源 `api/dsh-threads`，子进程只有 `execFile('git')`）、
+  数据全在本机，以及一个诚实的边界——`dsh_threads.json` 是全局的、不随 profile 隔离，
+  所以本机所有项目的名称/路径/讨论串标题在插件进程里都可见。
+- **发布卫生**：`docs/optional-threads-0.4.4.md` 里的本机绝对路径改成 `<你的仓库目录>`，并新增一条守卫——
+  打包清单里任何文件一旦出现 `/Users/<当前用户>` 或 `/home/<当前用户>` 就报错（用旧文件验证过它确实会红）。
+
+### 内嵌（vendored）@kyf-eng/dsh-threads
+
+- **让路开关**（`src/threads-vendor.js` 的 `vendorDecision()`）：profile 的
+  `dsh.profile.bundles` 里选了上游 → 让路；`dsh_threads` 存储域已有句柄 → 让路；
+  Cordis 注册表已有 `dsh-threads` 运行时 → 让路；**清单读不到也让路**。宁可少一块讨论串，
+  也不能双注册（第二个 `open` 直接 `DomainError('already-open')`）。宿主与浏览器两半都按这个判定走。
+- [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 从「**不**重新分发」改成「**含其代码**」，
+  并逐条列出我们对上游的 7 处改动；README 顶部致谢同步改成「内含其代码（MIT）」。
+- **为什么是合并进我们的 bundle**：上一轮的结论「内嵌不可行」指的是 client 侧不能作为第二个 client
+  入口；这一轮的做法是把它合并进我们**唯一**那个 `exports["./client"]`，宿主侧则在我们自己的
+  作用域里 `ctx.plugin()`。
+- **内嵌了哪些文件**：`vendor/dsh-threads/`：`dist/index.js`、`dist/client.js`、`locale/*.json`、`cordis.patch.yml`、
+  `package.json`、`README(.en).md`、`CHANGELOG.md`、`icon.svg`、`LICENSE`。**逐字节**等于 fork tag
+  `v0.2.0-baseline` = commit `469f32c3de8ccce61f88acdb527e5e0131c2ddd1` = npm `0.2.0`
+  （该仓库把 `dist/` 提交进库，所以 tag 里的构建产物就是发布物）。许可 **MIT**、
+  `Copyright (c) 2026 fky`（作者 fky / Kyf-eng）。来源、哈希、改动清单见
+  [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md)。
+- 新增 `src/threads-vendor.js`：`vendorDecision()` 决定「挂我们自己那份」还是「让路」，
+  `loadVendoredThreads()` 懒加载宿主半边。让路信号（任何一个成立就不挂）：① profile 清单里
+  `@kyf-eng/dsh-threads` 在 `dsh.profile.bundles` 里；② `storageDomain.get("dsh_threads")` 已有句柄；
+  ③ Cordis 注册表里已有 `dsh-threads` 运行时。**清单读不到也让路**：宁可少一块讨论串，不能双注册崩掉。
+- `src/client.js`：上游浏览器半边的 factory 体被内联进我们的 bundle（`BEGIN/END VENDORED` 之间），
+  由 `npm run sync-client` 生成；我们唯一的 client 入口不变，`dsh.client.inject` 取两边并集（15 项）。
+  挂载前先读 `GET /project-hub/runtime` 的 `threads.owner`，只有 `vendored` 才挂（读不到/超时 2.5s 都不挂）。
+- 新增 `GET /project-hub/runtime`：`threads.owner`（`vendored` / `upstream` / `unknown`）、`reason`、
+  `vendored.{version,commit,mounted,error}`。board 快照的 `threads` 也带上 `owner` / `reason` / 版本。
+- `package.json`：版本 **0.5.1**；`files` 加 `vendor` 与 `scripts`；`dsh.client.inject` 取并集；新增
+  **optional peerDependencies**（zod、schemastery、dsh-commands/llm/subagent/tools/storage-domain）——
+  DSH 的 profile 解析会按 peer 名把**链接安装**的裸 import 路由到应用自带的副本，这正是上游自己
+  依赖的机制；optional 保证普通 `npm install` 不会被不存在的 peer 卡住。
+
+### 「等待您处理」不再是 0
+
+- **看板新增任务状态 `waiting`（等你 / Needs you）**：`convergeThreads()` 把 `needs_decision` 的回报映射
+  到它（`blocked` 仍是「受阻」，失败仍是 blocked）。`board_add` / `board_update` 也接受这个值。
+- **侧栏等待组接三路真实信号**：① DSH 会话的待批准 / 待回答 / 待审计划（`pendingInteraction`，原本就有）；
+  ② 讨论串回报里 `needs_decision` —— 并修掉「先判 running」的旧逻辑，报告过待决策的讨论串即使又跑起来也留在组里；
+  ③ 看板上状态为 `waiting` 的任务（含手动任务），由 `threadsWaitingBridge` 注入同一组，点一条打开项目看板。
+- **空态改成诚实的**：「现在没有需要你拍板的事：这里只放真的在等你的——待批准的请求，和等你决定的讨论串回报。」
+  不再罗列它其实没接的「审阅 / 权限请求」。
+- **不造假**：只有状态**恰好**是 `waiting` 的任务、`needs_decision` 的回报、真实的 pendingInteraction 会进来；
+  运行中的普通讨论串不会被塞进这一组。
+
+### 合规
+
+- [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 从「不重分发」改成「重分发」：
+  `vendored at 469f32c (tag v0.2.0-baseline) = npm 0.2.0`、MIT、`Copyright (c) 2026 fky`，
+  并逐条列出我们对上游的 7 处改动。`vendor/dsh-threads/LICENSE` 逐字节原文，版权行未改。
+- README 顶部致谢从「在其之上」改为「内含其代码（MIT）」；中英各加「开发（本仓库）」一节说明
+  `npm run sync-client` / `npm test` 的关系。
+
+### 测试与验证
+
+- 新增 `test/vendor-checks.mjs`（16 项）：vendored 文件 sha256、LICENSE 原文、内联段 == 上游 + 补丁、
+  打包清单白名单（`files` 必须含 `src` / `vendor` / `scripts`，且 `test/` 不得进包）、
+  隐私守卫（打包清单里出现本机用户绝对路径即失败）、
+  单一 client 入口、inject 并集、宿主导出形状、commit 记录、7 处补丁的空态文案与锚点、让路开关全分支。
+- `test/harness.mjs` 新增：`needs_decision → waiting` 映射、`boardView` 暴露 `threadId` / `updatedAt`；
+  `threadsCapability` 期望值加 `owner` / `reason`。`test/client-checks.mjs` 新增 3 项等待行纯函数检查。
+- **隔离环境实测**（`/tmp` 拷贝 profile，未碰真实 profile）：① 只装我们的 tgz → `owner=vendored`、
+  `mounted=true`，看板读出真实存储里的 28 个项目 / 21 个工作区 / 8 个有讨论串，浏览器里侧栏渲染出
+  8 个项目行、8 个工作区行，`@kyf-eng/dsh-threads/*` 样式标记各 1 份，0 个控制台错误；
+  ② 再装上并启用上游后重启 → `owner=upstream`、`profile-bundled`、`mounted=false`，同一份数据仍是 28 个项目，
+  样式标记仍各 1 份，没有 `already-open`、没有双份 UI。
+- **对已发布的 `0.5.0` tgz 也重跑了同一套验收**（直接从 registry 取包装进空 profile）：
+  `owner=vendored`、28 个项目 / 8 个有讨论串、浏览器渲染 8 个项目行 + 8 个工作区行、样式各 1 份、0 报错；
+  叠加上游同样让路。结论：**0.5.0 不是空壳**（`vendor/` 与 `src/threads-vendor.js` 都在里面），
+  它缺的是 `scripts/` 与第二阶段；工作区当前构建（= 本版）重跑同样通过。
+### 商店文案（description）
+
+`package.json` 的 `description` 就是商店卡片标题下方那段，0.5.1 起改成：
+
+> 想要 Claude Projects 的项目界面？DeepSeek Harness 里就有：侧栏「项目看板」把项目、讨论串与任务铺在一屏，项目可挂多个辅助文件夹（系统原生选择器），讨论串回报自动变任务。讨论串能力随包自带（内置 dsh-threads，MIT），不需要另装。中英双语。
+
+**142 个字符**（中文按 1 计）。不再出现「dsh-threads 可选 / 需要另装」这类已经过时的说法。
+
+### 「一键安装上游」入口保留，但默认不出现
+
+讨论串能力已内含，所以面板的「一键安装 dsh-threads」按钮**不是常规路径**。它只在一种异常态露出来：
+profile 清单里选了上游（于是本插件让路），但上游的 Loader 行实际没加载（行被禁用 / 装坏 / 改了
+`bundles` 没重启）。这时看板会写「讨论串由你已启用的上游包提供，但它没有加载」，并给按钮作为兜底——
+点了由 DSH 自己跑 pnpm、写 `dsh.profile.bundles`、失败回滚。正常用的人见不到它。
+
+## 0.5.0 — 2026-12-01（误发，请勿使用）
+
+**这一版是从开发中途的工作区 `npm publish` 出去的快照，不是验收过的版本。**
+
+- 缺 `scripts/`（`files` 白名单里没有它），装包后 `npm run sync-client` 直接找不到文件；
+- 缺第二阶段「等待您处理」的全部改动（`waiting` 任务状态、等待组桥接、诚实空态都没进去）；
+- 功能上不炸：`vendor/dsh-threads/` 与 `src/threads-vendor.js` 都在包里，单包装上后看板与讨论串正常
+  （见上一节的实测）。`latest` 仍指向 `0.4.4`，所以没有用户会被自动升上这一版。
+
+**替代版本：[`0.5.1`](#051--2026-12-01)。**
+
 ## 0.4.4 — 2026-12-01
 
 **前置可选用：装不装 `@kyf-eng/dsh-threads` 都能用，两个包同时装也不冲突。** 上一轮考虑过把

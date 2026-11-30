@@ -172,7 +172,7 @@ export function createTools(runtime, sessionId, defineTool) {
       description: "Add a project-level task to the board shared by the main conversation and every thread.",
       parameters: describe({
         subject: { type: "string", required: true, description: "Short task title." },
-        status: { type: "string", description: "pending | doing | blocked | done. Defaults to pending." },
+        status: { type: "string", description: "pending | doing | blocked | waiting | done (waiting = the user has to decide). Defaults to pending." },
         owner: { type: "string", description: "Optional owner label, e.g. lead or #2." },
         note: { type: "string", description: "Optional one-line note." }
       }),
@@ -189,7 +189,7 @@ export function createTools(runtime, sessionId, defineTool) {
       description: "Update a board task: status, subject, owner or note. Discussion threads should use this to report their own progress.",
       parameters: describe({
         task_id: { type: "string", required: true, description: "Task id such as b-4." },
-        status: { type: "string", description: "pending | doing | blocked | done." },
+        status: { type: "string", description: "pending | doing | blocked | waiting | done (waiting = the user has to decide)." },
         subject: { type: "string", description: "Replacement title." },
         owner: { type: "string", description: "Owner label; empty string clears it." },
         note: { type: "string", description: "One-line note; empty string clears it." }

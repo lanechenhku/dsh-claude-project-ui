@@ -462,6 +462,38 @@ await acheck("convergeThreads is idempotent and keyed by thread id", async () =>
   assert.equal(after.tasks[0].status, "done");
 });
 
+await acheck("convergeThreads: a needs_decision report becomes a \"waiting\" task", async () => {
+  // 0.5.0: the board grew a status that means exactly "the user has to decide".
+  // It is what the sidebar's waiting section reads, so the mapping is the
+  // contract between the two: needs_decision -> waiting, and nothing else.
+  const { convergeThreads, boardView, loadBoard } = await import("../src/board.js");
+  const { ProjectStore } = await import("../src/store.js");
+  const store = new ProjectStore({ dataDir });
+  const list = [
+    { id: "th-w", n: 7, title: "要你拍板", resolved: false, lastReport: { status: "needs_decision", summary: "选 A 还是 B？", changedFiles: [], decisions: ["选 A"] } },
+    { id: "th-b", n: 8, title: "受阻", resolved: false, lastReport: { status: "blocked", summary: "等上游", changedFiles: [], decisions: [] } },
+    { id: "th-d", n: 9, title: "跑完", resolved: false, lastReport: { status: "done", summary: "好了", changedFiles: [], decisions: [] } }
+  ];
+  await convergeThreads(store, "project-wait", list);
+  const raw = await store.read("project-wait", "board", { tasks: [], nextId: 1 });
+  const byThread = Object.fromEntries(raw.tasks.map((task) => [task.threadId, task.status]));
+  assert.equal(byThread["th-w"], "waiting");
+  // Blocked is its own status: being stuck on something is not the same as
+  // asking the user for a decision.
+  assert.equal(byThread["th-b"], "blocked");
+  assert.equal(byThread["th-d"], "done");
+  // The panel gets the thread id and the timestamp it needs to build a row.
+  const board = await loadBoard(store, "project-wait");
+  const view = boardView({ title: "P" }, list, board, {});
+  const waiting = view.tasks.filter((task) => task.status === "waiting");
+  assert.equal(waiting.length, 1);
+  assert.equal(waiting[0].threadId, "th-w");
+  assert.equal(typeof waiting[0].updatedAt, "string");
+  // And the tasks that are not converged report a null thread id, never "".
+  const manual = view.tasks.find((task) => task.threadId === undefined || task.threadId === null);
+  assert.ok(manual === undefined || manual.threadId === null);
+});
+
 await acheck("removeTask deletes exactly one task", async () => {
   const { removeTask } = await import("../src/board.js");
   const { ProjectStore } = await import("../src/store.js");
@@ -815,6 +847,10 @@ check("board snapshot carries activity, workspaces and the asking session's proj
   // guessing from the storage file.
   assert.deepEqual(snapshot.json.threads, {
     installed: true,
+    // The harness registers a fake `dsh-threads` runtime, so the vendored copy is
+    // expected to stand down here — the same decision a real double install gets.
+    owner: "upstream",
+    reason: "runtime-registered",
     signals: { domain: false, runtime: true, storageFile: true },
     projects: snapshot.json.projects.length,
     version: "0.2.0",
@@ -882,8 +918,12 @@ await acheck("threads probe: two independent signals, either one is enough", asy
   assert.deepEqual(hostile, { domain: false, runtime: false, installed: false });
 
   // The payload the route ships: raw signals kept, projects counted separately.
+  // `owner` and `reason` came in with the vendored half (0.5.0): the panel now has
+  // to say *which* provider is running, not just whether one is.
   assert.deepEqual(threadsCapability(probeThreads({}), { projects: 3, storageFile: true }), {
     installed: false,
+    owner: "unknown",
+    reason: null,
     signals: { domain: false, runtime: false, storageFile: true },
     projects: 3,
     version: null,
@@ -891,6 +931,8 @@ await acheck("threads probe: two independent signals, either one is enough", asy
   });
   assert.deepEqual(threadsCapability(probeThreads({ registry: registryOnly }), { projects: -2 }), {
     installed: true,
+    owner: "unknown",
+    reason: null,
     signals: { domain: false, runtime: true, storageFile: false },
     projects: 0,
     version: null,
@@ -900,6 +942,8 @@ await acheck("threads probe: two independent signals, either one is enough", asy
   // is a heads-up the panel shows without blocking, and "unknown" stays unknown.
   assert.deepEqual(threadsCapability(probeThreads({ registry: registryOnly }), { version: "0.2.0" }), {
     installed: true,
+    owner: "unknown",
+    reason: null,
     signals: { domain: false, runtime: true, storageFile: false },
     projects: 0,
     version: "0.2.0",
@@ -907,11 +951,20 @@ await acheck("threads probe: two independent signals, either one is enough", asy
   });
   assert.deepEqual(threadsCapability(probeThreads({ registry: registryOnly }), { version: "0.3.0" }), {
     installed: true,
+    owner: "unknown",
+    reason: null,
     signals: { domain: false, runtime: true, storageFile: false },
     projects: 0,
     version: "0.3.0",
     verified: false
   });
+  // Our own vendored copy counts as a provider even before its domain handle
+  // exists (the mount happens in this plugin's apply), and it names itself.
+  const vendored = threadsCapability(probeThreads({}), { owner: "vendored", reason: "sole-provider", version: "0.2.0" });
+  assert.equal(vendored.installed, true, "the vendored half must count as installed");
+  assert.equal(vendored.owner, "vendored");
+  assert.equal(vendored.reason, "sole-provider");
+  assert.equal(vendored.verified, true);
 });
 
 await acheck("version probe: only the running profile counts, and disagreement is 'unknown'", async () => {

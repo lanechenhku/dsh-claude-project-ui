@@ -1,5 +1,10 @@
 node_modules/
 dist/
+# The vendored @kyf-eng/dsh-threads ships its build output in dist/ (upstream
+# commits it on purpose: GitHub installs run through pnpm, which blocks prepare
+# scripts). These two files ARE the source we inline and mount, so they have to be
+# committed — everything else named dist/ stays ignored.
+!vendor/dsh-threads/dist/
 *.tgz
 .DS_Store
 .sim3.mjs
