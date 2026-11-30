@@ -13,22 +13,22 @@ export const CONTEXT_ORDER = 231;
 export const DIGEST_ORDER = 232;
 
 /**
- * The project's goal, as the user wrote it in the board.
+ * The project's goal, as the user wrote it in the board — THREADS ONLY.
  *
  * It is the same field dsh-threads keeps on its project record (the field
  * `context_brief` already prints as "目标："), so the panel never grows a second
- * goal. dsh-threads itself only tells the MAIN conversation about it; this
- * section is what carries it to every thread as well, and it is short by design
- * — the goal is a direction, not a document.
+ * goal. dsh-threads itself injects that goal into the MAIN conversation
+ * (`projectPrompt`, its `project-hub`-style section, order 2849, `goal: role ===
+ * "dispatcher"`), and does NOT pass it to threads. Returning "" for the main
+ * role is therefore deliberate: two sections with the same goal in one prompt
+ * would be noise, and the main conversation already has the upstream one. Here
+ * we only fill the gap upstream leaves — one short direction line per thread.
  */
 export function goalSectionText(goal, roleKind) {
+  if (roleKind !== "thread") return "";
   const text = String(goal ?? "").trim();
   if (text.length === 0) return "";
-  const prefix =
-    roleKind === "thread"
-      ? "本项目目标（用户在看板里写的；你和主对话都照这个方向）："
-      : "本项目目标（用户在看板里写的；所有讨论串也照这个方向）：";
-  return fit(prefix + "\n" + text, 800);
+  return fit("本项目目标（用户在看板里写的；主对话按它协调，你按它对齐）：" + "\n" + text, 800);
 }
 
 export function kbSectionText(kbIndex, roleKind) {

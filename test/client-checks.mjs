@@ -201,7 +201,9 @@ export async function runClientChecks(check, clientPath) {
   const { conventionsBlock, conventionsLine, CONVENTIONS_ANCHOR_ID } = helpers;
   const { formatTokens, formatExact, formatShare, bucketBlock, usageBlock } = helpers;
   const { projectIconId, PROJECT_ICON_IDS, PROJECT_ICON_CHOICES } = helpers;
-  const { createSettingsInjector, focusSettingsNameInput, noCurrentProjectNote, installView } = helpers;
+  const { createSettingsInjector, focusSettingsNameInput, noCurrentProjectNote, installView, sidebarProjectOrder, threadsConflictView } = helpers;
+  const { autoResolvePlan, autoResolveDue } = helpers;
+
 
   /**
    * The owner=vendored page: the upstream package is disabled, so our inlined
@@ -603,6 +605,159 @@ export async function runClientChecks(check, clientPath) {
   });
 
 
+
+
+
+  check("auto-resolve: 3-day boundary, done only, and the marker round trade", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const now = Date.parse("2026-12-01T00:00:00.000Z");
+    const at = (days) => new Date(now - days * DAY).toISOString();
+    const thread = (extra) => ({ id: "t-" + (extra.n ?? 1), n: extra.n ?? 1, title: "T", state: "idle", reportStatus: "done", at: at(3), ...extra });
+    // Boundary: exactly 3 days is due, 2 days 23h is not.
+    if (autoResolveDue(thread({}), now, 3, {}) !== true) throw new Error("exactly N days must be due");
+    if (autoResolveDue(thread({ at: new Date(now - 3 * DAY + 3600000).toISOString() }), now, 3, {}) !== false) {
+      throw new Error("just under N days must stay open");
+    }
+    // Only a clean finish: a decision, a block, a run or a resolved row is out.
+    for (const reportStatus of ["needs_decision", "blocked", "failed", null]) {
+      if (autoResolveDue(thread({ reportStatus }), now, 3, {}) !== false) throw new Error("a " + reportStatus + " report was auto-resolved");
+    }
+    for (const state of ["running", "queued", "waiting", "resolved"]) {
+      if (autoResolveDue(thread({ state }), now, 3, {}) !== false) throw new Error("a " + state + " thread was auto-resolved");
+    }
+    // Already moved: the marker stops a second judgement.
+    if (autoResolveDue(thread({}), now, 3, { "t-1": at(1) }) !== false) throw new Error("a marked thread was judged twice");
+    // The config window is what moves the boundary: 2 days is enough at N=2.
+    if (autoResolveDue(thread({ at: at(2) }), now, 2, {}) !== true) throw new Error("N=2 did not apply");
+    // A whole snapshot: due list + reopen list (a marked id that is open again).
+    const projects = [
+      { threads: [thread({ id: "old", n: 1 }), thread({ id: "fresh", n: 2, at: at(1) }), thread({ id: "reopened", n: 3, at: at(1) })] }
+    ];
+    const plan = autoResolvePlan(projects, now, 3, { reopened: at(10) });
+    if (plan.due.join(",") !== "old") throw new Error("the wrong thread is due: " + plan.due.join(","));
+    if (!plan.reopen.includes("reopened")) throw new Error("a reopened thread was not detected");
+    // The resolution itself and the "自动" badge are wired.
+    const source = ourSource();
+    if (!source.includes('callThreadsHost("threads.resolve", { id })')) throw new Error("auto-resolve does not call dsh-threads");
+    if (!source.includes('localStorage.getItem(AUTO_RESOLVE_KEY)')) throw new Error("the marker store is missing");
+    if (!source.includes("thread.autoResolved === true")) throw new Error("the auto badge is not rendered");
+    for (const key of ['"autoResolve.badge"', '"autoResolve.title"', '"autoResolve.saved"', '"autoResolve.clamped"']) {
+      if (!source.includes(key)) throw new Error("the auto-resolve UI is missing " + key);
+    }
+    if (!source.includes('input.setAttribute("min", "1")') || !source.includes('input.setAttribute("max", "30")')) {
+      throw new Error("the days input is not bounded in the UI");
+    }
+  });
+
+
+  check("sidebar: the collapsed list is the first 8 rows, and the more row appears past 8", () => {
+    const item = (id, pinned) => ({ id, title: "T-" + id, pinned });
+    // #12's order is the input; the collapse is only a slice of it.
+    const ordered = sidebarProjectOrder([
+      item("p1", true),
+      item("p2", true),
+      item("r1", false),
+      item("r2", false),
+      item("r3", false),
+      item("r4", false),
+      item("r5", false),
+      item("r6", false),
+      item("r7", false)
+    ]);
+    const eight = ordered.slice(0, 8);
+    if (ordered.length !== 9) throw new Error("the fixture lost a row");
+    if (eight.length !== 8) throw new Error("9 rows did not collapse to 8");
+    if (ordered.length > 8 !== true) throw new Error("9 rows must offer the more row");
+    if (ordered.length - 8 !== 1) throw new Error("the hidden count is not 1");
+    // 8 and 7 rows: everything shows, no more row (the condition is > 8).
+    for (const count of [8, 7]) {
+      const rows = Array.from({ length: count }, (_, index) => item("x" + index, false));
+      const orderedRows = sidebarProjectOrder(rows);
+      if (orderedRows.slice(0, 8).length !== count) throw new Error(count + " rows were truncated");
+      if (orderedRows.length > 8) throw new Error(count + " rows offered a more row");
+      if (orderedRows.length - 8 > 0) throw new Error(count + " rows reported a hidden count");
+    }
+    // The vendored list is upstream's slice again: no custom collapse rule left.
+    const full = fullSource();
+    for (const expected of ["const shown = expanded ? rows : rows.slice(0, 8);", "rows.length > 8 ?", "count: rows.length - 8"]) {
+      if (!full.includes(expected)) throw new Error("the 8-row collapse is missing " + expected);
+    }
+    for (const gone of ["COLLAPSED_RECENT", "collapsedRowsOf", "useCollapsedRows", "collapsedProjectRows", "__dshProjectHubCollapsedRows"]) {
+      if (full.includes(gone)) throw new Error("a custom collapse rule is still inlined: " + gone);
+    }
+    if (!full.includes("sidebarProjects(projects)")) throw new Error("the sidebar no longer sorts before slicing");
+  });
+
+
+  check("board: the upstream-copy banner, and the already-open error state", () => {
+    // Only our copy: no banner, no error.
+    const sole = threadsConflictView({ installed: true, owner: "vendored", upstream: { enabled: false, reason: null } });
+    if (sole.banner !== false || sole.error !== false) throw new Error("a single provider must not be warned about");
+    // Both enabled: the banner, still no error (the domain may not have been taken).
+    const both = threadsConflictView({ installed: true, owner: "vendored", upstream: { enabled: true, reason: "profile-bundled" }, conflict: false });
+    if (both.banner !== true) throw new Error("the upstream banner is missing");
+    if (both.error !== false) throw new Error("an enabled upstream is not yet a conflict");
+    // already-open: a visible error with the reason, never a blank board.
+    const conflict = threadsConflictView({
+      installed: true,
+      owner: "upstream",
+      upstream: { enabled: true, reason: "domain-open" },
+      conflict: true,
+      error: { code: "already-open", message: "the dsh_threads storage domain was already open" }
+    });
+    if (conflict.error !== true) throw new Error("the already-open state is not rendered");
+    if (conflict.detail === null || !conflict.detail.includes("already open")) throw new Error("the conflict reason is not shown");
+    // Missing fields must not crash the view.
+    if (threadsConflictView(null).banner !== false || threadsConflictView(undefined).error !== false) {
+      throw new Error("an empty payload must read as no conflict");
+    }
+    // The UI: both states carry the same button, and it posts to the disable route.
+    const source = ourSource();
+    for (const key of ['"threads.conflict.banner"', '"threads.conflict.disable"', '"threads.conflict.errorTitle"', '"threads.conflict.errorDetail"']) {
+      if (!source.includes(key)) throw new Error("the conflict UI does not render " + key);
+    }
+    if (!source.includes("postThreadsDisable()")) throw new Error("the button does not call the host route");
+    if (!source.includes('const THREADS_DISABLE_ROUTE = "/project-hub/threads-disable"')) throw new Error("the disable route constant is missing");
+  });
+
+  check("sidebar: pinned keep the host order, the rest go newest activity first", () => {
+    const item = (id, title, extra) => ({ id, title, ...(extra || {}) });
+    const rows = [
+      item("p1", "Pinned B", { pinned: true, lastActivity: "2026-11-01T00:00:00.000Z" }),
+      item("a1", "Older", { lastActivity: "2026-11-10T00:00:00.000Z" }),
+      item("p2", "Pinned A", { pinned: true, lastActivity: "2026-11-20T00:00:00.000Z" }),
+      item("a2", "Newest", { lastActivity: "2026-11-30T00:00:00.000Z" }),
+      item("a3", "Same time B", { lastActivity: "2026-11-15T00:00:00.000Z" }),
+      item("a4", "Same time A", { lastActivity: "2026-11-15T00:00:00.000Z" }),
+      item("a5", "No time B"),
+      item("a6", "No time A"),
+      item("a7", "Archived", { archived: true, lastActivity: "2026-12-01T00:00:00.000Z" }),
+      item("a8", "Board shape", { activity: "2026-11-25T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" })
+    ];
+    const ordered = sidebarProjectOrder(rows).map((project) => project.id);
+    const expected = ["p1", "p2", "a2", "a8", "a4", "a3", "a1", "a6", "a5"];
+    if (JSON.stringify(ordered) !== JSON.stringify(expected)) {
+      throw new Error("the sidebar order is " + JSON.stringify(ordered));
+    }
+    // Pin order is the host order, never re-sorted by activity (p1 is older).
+    if (ordered[0] !== "p1") throw new Error("the pinned block was re-sorted");
+    if (ordered.includes("a7")) throw new Error("an archived project leaked into the sidebar order");
+    // Two renders of the same data, and a shuffled input, give the same order:
+    // equal timestamps fall back to the title, missing ones to the title too.
+    // Same pinned relative order (p1 before p2), non-pinned shuffled.
+    const shuffled = [rows[8], rows[4], rows[6], rows[3], rows[9], rows[7], rows[1], rows[5], rows[0], rows[2]];
+    const again = sidebarProjectOrder(shuffled).map((project) => project.id);
+    if (JSON.stringify(again) !== JSON.stringify(expected)) throw new Error("the order moves when the input moves: " + JSON.stringify(again));
+    if (JSON.stringify(sidebarProjectOrder(rows).map((project) => project.id)) !== JSON.stringify(expected)) {
+      throw new Error("two renders of the same data disagree");
+    }
+    // The vendored sidebar asks this bridge instead of running its own sort.
+    if (!fullSource().includes("__dshProjectHubOrderProjects")) throw new Error("the sidebar does not use the shared order");
+    if (!ourSource().includes("globalThis.__dshProjectHubOrderProjects = (projects) => sidebarProjectOrder(projects)")) {
+      throw new Error("the order bridge is not installed");
+    }
+  });
+
   check("board: no current project still lists every project (never blank)", () => {
     // The copy exists in both languages and carries the project count.
     for (const lang of ["zh", "en"]) {
@@ -645,21 +800,45 @@ export async function runClientChecks(check, clientPath) {
     }
     if (!full.includes("__dshProjectHubFocusName")) throw new Error("Rename does not focus the name input");
     if (full.includes('openSettings(project, "name")')) throw new Error("Rename still calls the removed redirect");
-    // 3. Injection: the anchor is the folder block of the general section, and the
-    // sections are PLAIN DOM — a missing React root can never silence them.
-    if (!source.includes('".dsht-settings-body .dsht-setting-path"')) throw new Error("the injector does not anchor on the folder block");
-    if (!source.includes("data-project-hub-settings-sections")) throw new Error("the injected node has no marker");
+    // 3. Tabs: dsh-threads gains an Environment tab between Memory and Usage, and
+    // the folder block moved out of General into it.
+    if (!full.includes('id: "environment"')) throw new Error("there is no Environment tab");
+    const navEnv = full.indexOf('id: "environment"');
+    const navUsage = full.indexOf('id: "usage"');
+    if (navEnv < 0 || navUsage < 0 || navEnv > navUsage) throw new Error("Environment must sit before Usage");
+    if (!full.includes('"settings.environment": "环境"') || !full.includes('"settings.environment": "Environment"')) {
+      throw new Error("the Environment label is not bilingual");
+    }
+    const generalStart = full.indexOf('section === "general" ?');
+    const envStart = full.indexOf('section === "environment" ?');
+    if (generalStart < 0 || envStart < 0 || envStart < generalStart) throw new Error("the General/Environment branches are not where expected");
+    if (full.slice(generalStart, envStart).includes('t("settings.folder")')) throw new Error("the folder block is still in General");
+    if (!full.slice(envStart, full.indexOf('section === "usage" ?', envStart)).includes('t("settings.folder")')) {
+      throw new Error("the folder block is not in Environment");
+    }
+    // 4. The native dialog exposes its project and the active tab: the injector
+    // reads those, never the board's current project.
+    if (!full.includes('"data-dsht-project": project.id')) throw new Error("the dialog does not expose its project id");
+    if (!full.includes('"data-dsht-section": section')) throw new Error("the body does not expose the active tab");
+    if (!source.includes('readAttr(body, "data-dsht-section")')) throw new Error("the injector does not read the active tab");
+    if (!source.includes("SETTINGS_INJECT_SECTIONS")) throw new Error("the injector has no tab list");
+    // 5. The injected content is plain DOM, and every tab has a visible fallback.
     if (!source.includes('"dsht-setting-title"') || !source.includes('"dsht-setting-hint"')) {
       throw new Error("the injected sections do not use the native classes");
     }
     if (!source.includes("function settingsNode(")) throw new Error("the sections are not built as plain DOM");
     if (source.includes("createReactRoot")) throw new Error("the injector still needs a React root");
-    if (!source.includes('t("conventions.title")') || !source.includes('t("usage.title")')) {
-      throw new Error("the injected sections lost their titles");
+    for (const key of ['t("conventions.title")', 't("usage.title")', '"inject.env.title"']) {
+      if (!source.includes(key)) throw new Error("the injected content lost " + key);
     }
     if (!source.includes("inject.notLinked")) throw new Error("there is no visible fallback when the project does not resolve");
-    // The host resolves the project from the folder the dialog shows.
-    if (!source.includes('JSON.stringify({ folder: String(folder ?? "") })')) throw new Error("the injector does not ask the host by folder");
+    if (!source.includes("openFolder: openFolderDialogFor")) throw new Error("the environment tab cannot open the folder dialog");
+    // 6. Saving in the native panel rebuilds the injected prompt text: upstream's
+    // save() calls our after-save hook, and our half installs it.
+    if (!full.includes("__dshProjectHubAfterSave")) throw new Error("the panel save does not rebuild the prompt text");
+    if (!source.includes("globalThis.__dshProjectHubAfterSave = (")) throw new Error("the after-save bridge is not installed");
+    if (!source.includes("goalStatus.saved")) throw new Error("the goal status line is not rendered");
+
     // 4. The focus bridge really focuses and selects the native input.
     let focused = 0;
     let selected = 0;
@@ -677,50 +856,298 @@ export async function runClientChecks(check, clientPath) {
     dispose();
   });
 
-  check("settings injection: plain DOM, visible even when the project does not resolve", async () => {
-    const makeNode = (tag) => {
-      const node = {
-        tagName: tag,
-        className: "",
-        textContent: "",
-        style: {},
-        attrs: {},
-        children: [],
-        listeners: {},
-        parentNode: null,
-        setAttribute(key, value) { this.attrs[key] = String(value); },
-        getAttribute(key) { return Object.hasOwn(this.attrs, key) ? this.attrs[key] : null; },
-        addEventListener(type, handler) { this.listeners[type] = handler; },
-        appendChild(child) { child.parentNode = this; this.children.push(child); return child; },
-        insertBefore(child, reference) {
-          child.parentNode = this;
-          const index = this.children.indexOf(reference);
-          if (index >= 0) this.children.splice(index, 0, child);
-          else this.children.push(child);
-          return child;
-        },
-        removeChild(child) { const index = this.children.indexOf(child); if (index >= 0) this.children.splice(index, 1); child.parentNode = null; return child; },
-        querySelector() { return null; },
-        closest() { return null; }
-      };
-      return node;
-    };
+  check("settings injection: one block per tab, plain DOM, always visible", async () => {
+    const makeNode = (tag) => ({
+      tagName: tag,
+      className: "",
+      textContent: "",
+      style: {},
+      attrs: {},
+      children: [],
+      listeners: {},
+      parentNode: null,
+      queries: {},
+      setAttribute(key, value) { this.attrs[key] = String(value); },
+      getAttribute(key) { return Object.hasOwn(this.attrs, key) ? this.attrs[key] : null; },
+      addEventListener(type, handler) { this.listeners[type] = handler; },
+      appendChild(child) { child.parentNode = this; this.children.push(child); return child; },
+      insertBefore(child, reference) {
+        child.parentNode = this;
+        const index = this.children.indexOf(reference);
+        if (index >= 0) this.children.splice(index, 0, child);
+        else this.children.push(child);
+        return child;
+      },
+      removeChild(child) { const index = this.children.indexOf(child); if (index >= 0) this.children.splice(index, 1); child.parentNode = null; return child; },
+      querySelector(selector) { return Object.hasOwn(this.queries, selector) ? this.queries[selector] : null; },
+      closest(selector) { return selector === ".dsht-setting-block" ? this.blockOf || null : null; }
+    });
     const textOf = (node) =>
       String(node.textContent ?? "") +
       " " +
       node.children.map((child) => textOf(child)).join(" ") +
       " " +
       Object.values(node.attrs).join(" ");
-    const buildDialog = () => {
+    const findMarker = (parent) => parent.children.find((child) => child.attrs["data-project-hub-settings-sections"] === "1");
+    const findButton = (node, label) =>
+      node.children.some((child) => (child.tagName === "button" && textOf(child).includes(label)) || findButton(child, label));
+    const buildDialog = (section, options) => {
+      const opts = options || {};
       const dialog = makeNode("div");
       const body = makeNode("div");
+      body.attrs["data-dsht-section"] = section;
+      const holder = makeNode("div");
+      if (typeof opts.projectId === "string") holder.attrs["data-dsht-project"] = opts.projectId;
       const block = makeNode("div");
-      const path = makeNode("div");
-      path.attrs.title = "/tmp/proj";
-      path.closest = (selector) => (selector === ".dsht-setting-block" ? block : null);
-      dialog.querySelector = (selector) =>
-        selector === ".dsht-settings-body .dsht-setting-path" ? path : null;
+      if (section === "memory") {
+        const area = makeNode("textarea");
+        area.blockOf = block;
+        body.queries[".dsht-setting-textarea"] = area;
+      }
+      if (section === "environment") {
+        const path = makeNode("div");
+        path.attrs.title = opts.folder || "/tmp/proj";
+        path.blockOf = block;
+        body.queries[".dsht-setting-path"] = path;
+      }
       body.appendChild(block);
+      dialog.appendChild(body);
+      dialog.queries[".dsht-settings-body"] = body;
+      dialog.queries["[data-dsht-project]"] = holder;
+      return { dialog, body, block };
+    };
+    const docFor = (state) => ({
+      body: state.body,
+      createElement: (tag) => makeNode(tag),
+      querySelector: (selector) => (selector === ".dsht-settings" ? state.dialog : null)
+    });
+    const t = (key, vars) => translate("zh", key, vars);
+    const project = { id: "p1", title: "示例", folder: "/tmp/proj", extraFolders: ["/tmp/extra-a", "/tmp/extra-b"] };
+    const payload = {
+      ok: true,
+      project,
+      conventions: [{ id: "k-1", title: "提交前先跑测试" }],
+      kb: { count: 1, chars: 7 },
+      threads: 3,
+      usage: { projectId: "p1", rows: [], total: { uncached: 1000, cacheRead: 2000, cacheWrite: 0, output: 500, total: 3500 }, pending: 0 }
+    };
+    const previousFetch = globalThis.fetch;
+    const opened = [];
+    const refreshCalls = [];
+    try {
+      globalThis.fetch = (url) => {
+        if (String(url).endsWith("/project-hub/refresh")) {
+          refreshCalls.push(String(url));
+          return Promise.resolve({ json: () => Promise.resolve({ ok: true }) });
+        }
+        return Promise.resolve({ json: () => Promise.resolve(payload) });
+      };
+      // (a) memory: the conventions block lands AFTER dsh-threads' instructions block.
+      const memory = buildDialog("memory", { projectId: "p1" });
+      createSettingsInjector({ document: docFor(memory), t, openFolder: (path) => opened.push(path) }).run();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const memoryMarker = findMarker(memory.body);
+      if (memoryMarker === undefined) throw new Error("nothing was injected into the memory tab");
+      if (memoryMarker.attrs["data-project-hub-section"] !== "memory") throw new Error("the memory block is tagged wrong");
+      if (memory.body.children.indexOf(memoryMarker) !== memory.body.children.indexOf(memory.block) + 1) {
+        throw new Error("the memory block is not after the instructions block");
+      }
+      const memoryText = textOf(memoryMarker);
+      for (const expected of ["项目约定", "提交前先跑测试"]) {
+        if (!memoryText.includes(expected)) throw new Error("the memory tab is missing " + expected);
+      }
+      // (b) usage: our per-thread usage block at the end of the tab.
+      const usage = buildDialog("usage", { projectId: "p1" });
+      createSettingsInjector({ document: docFor(usage), t, openFolder: (path) => opened.push(path) }).run();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const usageMarker = findMarker(usage.body);
+      if (usageMarker === undefined) throw new Error("nothing was injected into the usage tab");
+      const usageText = textOf(usageMarker);
+      for (const expected of ["使用情况", "3500"]) {
+        if (!usageText.includes(expected)) throw new Error("the usage tab is missing " + expected);
+      }
+      // (c) environment: the auxiliary folders and a button that opens the dialog.
+      const environment = buildDialog("environment", { projectId: "p1" });
+      createSettingsInjector({ document: docFor(environment), t, openFolder: (path) => opened.push(path) }).run();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const envMarker = findMarker(environment.body);
+      if (envMarker === undefined) throw new Error("nothing was injected into the environment tab");
+      const envText = textOf(envMarker);
+      for (const expected of ["辅助目录", "/tmp/extra-a", "/tmp/extra-b", "/tmp/proj"]) {
+        if (!envText.includes(expected)) throw new Error("the environment tab is missing " + expected);
+      }
+      if (!findButton(envMarker, "管理文件夹")) throw new Error("the environment tab has no manage button");
+      // (d) Nothing to key on: the block still shows, with the read-only note.
+      const orphan = buildDialog("memory", {});
+      createSettingsInjector({ document: docFor(orphan), t, openFolder: () => {} }).run();
+      const orphanMarker = findMarker(orphan.body);
+      if (orphanMarker === undefined) throw new Error("the orphan block was not injected");
+      if (!textOf(orphanMarker).includes("没对上任何项目")) throw new Error("an unresolved project does not say so");
+      // (e) General: the goal's "did it reach the prompt?" line, and a save
+      // rebuilds the injected text at once instead of on the next sweep.
+      const general = buildDialog("general", { projectId: "p1" });
+      const generalInjector = createSettingsInjector({ document: docFor(general), t, openFolder: () => {} });
+      generalInjector.run();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const generalMarker = findMarker(general.body);
+      if (generalMarker === undefined) throw new Error("the goal status block was not injected into General");
+      const generalText = textOf(generalMarker);
+      for (const expected of ["目标生效", "dsh-threads", "本项目 3 个"]) {
+        if (!generalText.includes(expected)) throw new Error("the goal status is missing " + expected);
+      }
+      generalInjector.afterSave("p1");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (!textOf(generalMarker).includes("已保存")) throw new Error("a save does not say it reached the prompt");
+      if (refreshCalls.length === 0) throw new Error("a save did not rebuild the injected text");
+      // (f) A failing request is a visible state, not silence.
+      globalThis.fetch = () => Promise.reject(new Error("没有这个项目"));
+      const failing = buildDialog("usage", { projectId: "p1" });
+      createSettingsInjector({ document: docFor(failing), t, openFolder: () => {} }).run();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const failingMarker = findMarker(failing.body);
+      if (failingMarker === undefined) throw new Error("the failing block was not injected");
+      if (!textOf(failingMarker).includes("读取项目数据失败")) throw new Error("a failing request says nothing");
+    } finally {
+      if (previousFetch === undefined) delete globalThis.fetch;
+      else globalThis.fetch = previousFetch;
+    }
+  });
+
+  check("project extras: token numbers read as 万/亿, with the exact count beside them", () => {
+    // Below ten thousand the plain digits are clearer than a unit.
+    if (formatTokens(0) !== "0" || formatTokens(9999) !== "9999") throw new Error("small counts lost their digits");
+    if (formatTokens(10000) !== "1万") throw new Error("10000 = " + formatTokens(10000));
+    if (formatTokens(12345) !== "1.2万") throw new Error("12345 = " + formatTokens(12345));
+    if (formatTokens(123456789) !== "1.2亿") throw new Error("123456789 = " + formatTokens(123456789));
+    // Junk never renders NaN in the panel.
+    if (formatTokens(null) !== "0" || formatTokens(Number.NaN) !== "0") throw new Error("junk tokens did not read as zero");
+    if (formatExact(1234567) !== "1,234,567") throw new Error("exact grouping: " + formatExact(1234567));
+    if (formatExact(0) !== "0") throw new Error("exact zero");
+    // Shares are percentages; an unknown share is an em dash, not 0%.
+    if (formatShare(1000 / 1100) !== "91%") throw new Error("share: " + formatShare(1000 / 1100));
+    if (formatShare(0.005) !== "0.5%") throw new Error("small share: " + formatShare(0.005));
+    if (formatShare(null) !== "—") throw new Error("an unknown share must be an em dash");
+    // The bucket set is repaired, not trusted: missing sums are recomputed.
+    const full = bucketBlock({ uncached: 1, cacheRead: 2, cacheWrite: 3, output: 4 });
+    if (full.input !== 6 || full.total !== 10) throw new Error("bucket sums: " + JSON.stringify(full));
+    const partial = bucketBlock({ input: 5, output: 1 });
+    if (partial.total !== 6) throw new Error("a missing total was not recomputed");
+    if (bucketBlock(null).total !== 0) throw new Error("an empty bucket set must be zero");
+  });
+
+  check("project extras: the usage block keeps its shape and never invents numbers", () => {
+    const empty = usageBlock(null);
+    if (empty.projectId !== null || empty.rows.length !== 0 || empty.total.total !== 0 || empty.pending !== 0) {
+      throw new Error("an unknown usage block must be empty");
+    }
+    const block = usageBlock({
+      projectId: "p",
+      pending: 2.7,
+      total: { uncached: 10, output: 5 },
+      rows: [
+        { sessionId: "s1", n: 1, title: "one", usage: { uncached: 10, cacheRead: 0, cacheWrite: 0, output: 5 }, share: 0.5 },
+        { sessionId: "s2", n: 2, title: "two", usage: null, share: null },
+        null,
+        { n: 3, title: "no session id" }
+      ]
+    });
+    if (block.pending !== 2) throw new Error("pending was not truncated: " + block.pending);
+    if (block.rows.length !== 2) throw new Error("junk rows leaked into the list");
+    if (block.rows[0].usage.total !== 15) throw new Error("a row's total was not summed");
+    if (block.rows[1].usage !== null) throw new Error("a missing row must stay null (the panel draws an em dash)");
+    if (block.total.total !== 15) throw new Error("the project total: " + block.total.total);
+  });
+
+
+  check("project icons: the monochrome id set, manual choice first, stable hash after", () => {
+    if (!PROJECT_ICON_IDS.includes("folder")) throw new Error("the 'no choice' default is not part of the set");
+    if (PROJECT_ICON_CHOICES.includes("folder")) throw new Error("the hash fallback must exclude folder");
+    if (PROJECT_ICON_CHOICES.length < 6) throw new Error("too few icons to pick from");
+    // Ids, not emoji: every value is the id dsh-threads stores.
+    for (const id of PROJECT_ICON_IDS) {
+      if (!/^[a-z]+$/.test(id)) throw new Error("not a monochrome icon id: " + id);
+    }
+    // A manual choice wins for every id in the pickable set.
+    for (const id of PROJECT_ICON_CHOICES) {
+      if (projectIconId({ id: "p1", icon: id }) !== id) throw new Error("a manual icon was ignored: " + id);
+    }
+    // "folder" means "no choice": the fallback takes over and never returns folder.
+    if (projectIconId({ id: "p1", icon: "folder" }) === "folder") throw new Error("the fallback returned folder");
+    if (projectIconId({ id: "p1", icon: "not-an-icon" }) === "folder") throw new Error("an unknown icon must fall back");
+    if (!PROJECT_ICON_CHOICES.includes(projectIconId({ id: "p1", icon: "not-an-icon" }))) {
+      throw new Error("an unknown icon fell outside the id set");
+    }
+    // The same project always lands on the same icon (no flicker between opens).
+    for (let index = 0; index < 20; index += 1) {
+      const project = { id: "project-" + index, title: "T" + index };
+      const first = projectIconId(project);
+      if (first !== projectIconId(project)) throw new Error("the hash is not stable");
+      if (!PROJECT_ICON_CHOICES.includes(first)) throw new Error("the hash left the set: " + first);
+    }
+    // Different projects spread over the set instead of all sharing one icon.
+    const seen = new Set(Array.from({ length: 64 }, (_, index) => projectIconId({ id: "project-" + index })));
+    if (seen.size < 4) throw new Error("the hash collapses to " + seen.size + " icons");
+    // The source must draw those exact ids (SVG paths), never an emoji.
+    const source = ourSource();
+    if (!/h\(ProjectIconGlyph, \{\s*id: projectIconId\(project\)/.test(source)) throw new Error("the card does not draw the project icon");
+    if (!source.includes('h(ProjectIconGlyph, { id: icon, size: 16 })')) throw new Error("the picker does not draw the monochrome glyphs");
+    if (/[\u{1F300}-\u{1FAFF}]/u.test(source)) throw new Error("an emoji leaked into the panel");
+  });
+
+
+
+
+  check("auto memory: three states, and the button calls the host action", async () => {
+    const makeNode = (tag) => ({
+      tagName: tag,
+      className: "",
+      textContent: "",
+      style: {},
+      attrs: {},
+      children: [],
+      listeners: {},
+      parentNode: null,
+      queries: {},
+      disabled: false,
+      setAttribute(key, value) { this.attrs[key] = String(value); },
+      getAttribute(key) { return Object.hasOwn(this.attrs, key) ? this.attrs[key] : null; },
+      addEventListener(type, handler) { this.listeners[type] = handler; },
+      appendChild(child) { child.parentNode = this; this.children.push(child); return child; },
+      insertBefore(child, reference) {
+        child.parentNode = this;
+        const index = this.children.indexOf(reference);
+        if (index >= 0) this.children.splice(index, 0, child);
+        else this.children.push(child);
+        return child;
+      },
+      removeChild(child) { const index = this.children.indexOf(child); if (index >= 0) this.children.splice(index, 1); child.parentNode = null; return child; },
+      querySelector(selector) { return Object.hasOwn(this.queries, selector) ? this.queries[selector] : null; },
+      closest(selector) { return selector === ".dsht-setting-block" ? this.blockOf || null : null; }
+    });
+    const textOf = (node) =>
+      String(node.textContent ?? "") + " " + node.children.map((child) => textOf(child)).join(" ") + " " + Object.values(node.attrs).join(" ");
+    const findButton = (node, label) => {
+      for (const child of node.children) {
+        if (child.tagName === "button" && textOf(child).includes(label)) return child;
+        const deeper = findButton(child, label);
+        if (deeper !== null) return deeper;
+      }
+      return null;
+    };
+    const build = () => {
+      const dialog = makeNode("div");
+      const body = makeNode("div");
+      body.attrs["data-dsht-section"] = "memory";
+      const holder = makeNode("div");
+      holder.attrs["data-dsht-project"] = "p1";
+      const block = makeNode("div");
+      const area = makeNode("textarea");
+      area.blockOf = block;
+      body.queries[".dsht-setting-textarea"] = area;
+      body.appendChild(block);
+      dialog.appendChild(body);
+      dialog.queries[".dsht-settings-body"] = body;
+      dialog.queries["[data-dsht-project]"] = holder;
       return { dialog, body };
     };
     const docFor = (state) => ({
@@ -729,45 +1156,83 @@ export async function runClientChecks(check, clientPath) {
       querySelector: (selector) => (selector === ".dsht-settings" ? state.dialog : null)
     });
     const t = (key, vars) => translate("zh", key, vars);
+    const requests = [];
+    const projectPayload = {
+      ok: true,
+      project: { id: "p1", title: "示例", folder: "/tmp/proj", extraFolders: [] },
+      conventions: [],
+      kb: { count: 0, chars: 0 },
+      usage: null
+    };
+    let memoryPayload = null;
     const previousFetch = globalThis.fetch;
-    try {
-      // (a) A resolving project: both sections, the convention row, the usage total.
-      const state = buildDialog();
-      globalThis.fetch = () =>
-        Promise.resolve({
+    globalThis.fetch = (url, init) => {
+      const href = String(url);
+      const body = typeof init?.body === "string" ? init.body : "";
+      requests.push({ href, body });
+      if (href.endsWith("/auto-memory/action")) {
+        const action = JSON.parse(body).action;
+        return Promise.resolve({
+          ok: true,
           json: () =>
             Promise.resolve({
               ok: true,
-              project: { id: "p1", title: "示例", folder: "/tmp/proj" },
-              conventions: [{ id: "k-1", title: "提交前先跑测试" }],
-              kb: { count: 1, chars: 7 },
-              usage: { projectId: "p1", rows: [], total: { uncached: 1000, cacheRead: 2000, cacheWrite: 0, output: 500, total: 3500 }, pending: 0 }
+              action,
+              application: "applied",
+              restartRequired: true,
+              memory: { ...memoryPayload, state: action === "install" ? "installed" : "enabled", available: false }
             })
         });
-      createSettingsInjector({ document: docFor(state), t }).run();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      const marker = state.body.children.find((child) => child.attrs["data-project-hub-settings-sections"] === "1");
-      if (marker === undefined) throw new Error("the injected node is not in the dialog");
-      const rendered = textOf(marker);
-      for (const expected of ["项目约定", "使用情况", "提交前先跑测试", "3500"]) {
-        if (!rendered.includes(expected)) throw new Error("the injected sections are missing " + expected);
       }
-      // (b) A project that does not resolve still gets a visible block.
-      globalThis.fetch = () => Promise.reject(new Error("没有这个项目"));
-      createSettingsInjector({ document: docFor(state), t }).run();
+      if (href.endsWith("/auto-memory")) {
+        return Promise.resolve({ json: () => Promise.resolve({ ok: true, memory: memoryPayload }) });
+      }
+      return Promise.resolve({ json: () => Promise.resolve(projectPayload) });
+    };
+    try {
+      // (a) Not installed: an Install button that calls the host action.
+      memoryPayload = { state: "missing", bundle: "dsh-auto-memory", spec: "dsh-auto-memory", available: true, command: null, version: null };
+      const missing = build();
+      createSettingsInjector({ document: docFor(missing), t, openFolder: () => {} }).run();
       await new Promise((resolve) => setTimeout(resolve, 0));
-      const degraded = state.body.children[state.body.children.length - 1];
-      if (degraded.attrs["data-project-hub-settings-sections"] !== "1") throw new Error("the degraded block was not injected");
-      const degradedText = textOf(degraded);
-      if (!degradedText.includes("项目约定")) throw new Error("the degraded block lost its title");
-      if (!degradedText.includes("读取项目数据失败")) throw new Error("the degraded block says nothing about the failure");
-      // (c) A project record without an id explains the read-only state instead.
-      globalThis.fetch = () =>
-        Promise.resolve({ json: () => Promise.resolve({ ok: true, project: { title: "无 id" }, conventions: [], usage: null }) });
-      createSettingsInjector({ document: docFor(state), t }).run();
+      const missingText = textOf(missing.body);
+      for (const expected of ["自动记忆", "没安装 dsh-auto-memory", "安装"]) {
+        if (!missingText.includes(expected)) throw new Error("the missing state is missing " + expected);
+      }
+      const installButton = findButton(missing.body, "安装");
+      if (installButton === null) throw new Error("the install button is not rendered");
+      installButton.listeners.click();
       await new Promise((resolve) => setTimeout(resolve, 0));
-      const unlinked = textOf(state.body.children[state.body.children.length - 1]);
-      if (!unlinked.includes("没对上任何项目")) throw new Error("an unlinked project does not say so");
+      const actionRequest = requests.find((request) => request.href.endsWith("/auto-memory/action"));
+      if (actionRequest === undefined) throw new Error("the install button did not call the action route");
+      if (JSON.parse(actionRequest.body).action !== "install") throw new Error("the install button sent the wrong action");
+      const afterInstall = textOf(missing.body);
+      if (!afterInstall.includes("已应用")) throw new Error("a successful action says nothing");
+      if (!afterInstall.includes("启用")) throw new Error("after installing, the enable step is not offered");
+
+      // (b) Enabled: the interaction guide, no button.
+      memoryPayload = { state: "enabled", bundle: "dsh-auto-memory", spec: "dsh-auto-memory", available: false, command: null, version: "1.8.0" };
+      const enabled = build();
+      createSettingsInjector({ document: docFor(enabled), t, openFolder: () => {} }).run();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const enabledText = textOf(enabled.body);
+      for (const expected of ["已启用", "1.8.0", "让它记住", "信任状态", "看它记了什么"]) {
+        if (!enabledText.includes(expected)) throw new Error("the enabled guide is missing " + expected);
+      }
+      if (findButton(enabled.body, "安装") !== null || findButton(enabled.body, "启用") !== null) {
+        throw new Error("an enabled plugin must not be offered again");
+      }
+
+      // (c) Unreadable state: visible, never silent.
+      globalThis.fetch = (url, init) => {
+        requests.push({ href: String(url), body: typeof init?.body === "string" ? init.body : "" });
+        if (String(url).endsWith("/auto-memory")) return Promise.reject(new Error("没有这个路由"));
+        return Promise.resolve({ json: () => Promise.resolve(projectPayload) });
+      };
+      const unknown = build();
+      createSettingsInjector({ document: docFor(unknown), t, openFolder: () => {} }).run();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (!textOf(unknown.body).includes("无法读取插件状态")) throw new Error("an unreadable state is silent");
     } finally {
       if (previousFetch === undefined) delete globalThis.fetch;
       else globalThis.fetch = previousFetch;

@@ -34,13 +34,13 @@ Copyright (c) 2026 fky — MIT
 
 - **宿主半边**：`src/threads-vendor.js` 动态 `import` `vendor/dsh-threads/dist/index.js`，再用 `ctx.plugin()` 挂到本插件的作用域里。它写自己的 `dsh_threads` 存储域，与用户自己安装上游时**同一个文件、同一套格式**（`~/.dsh/storages/dsh_threads.json`），两种装法之间切换不丢数据。
 - **浏览器半边**：`dist/client.js`（上游原文 + 两条侧栏 CSS + 一处区块落位，见下）的 factory 函数体被内联进本包唯一的 `exports["./client"]`（`src/client.js`），由 `npm run sync-client` 生成、由 `test/vendor-checks.mjs` 核对（内联段必须等于 `dist/client.js` 加上 `scripts/sync-client.mjs` 的补丁）。
-- **让路**：用户自己装了并**启用**了上游包时，上面两处都不挂载（`src/threads-vendor.js` 的 `vendorDecision()`）——同一个存储域不允许两个注册者，同一套槽位也不允许两份 UI。
+- **共存**：用户自己装了并**启用**了上游包时，我们**照常挂载**自己那份（`vendorDecision()` 只负责把「上游已启用」报给面板），看板顶部提示冲突并给一个「停用它」按钮（走 `pluginManager.setBundleEnabled`，必须用户点）。真冲突（第二个 `open` 抛 `already-open`）被捕获后变成面板里的错误态，不白屏；我们自带的讨论串 UI 只在宿主确认 `owner=vendored` 时挂载，避免双注册槽位。
 
 ### 我们对上游代码的修改点
 
 我们对上游的改动分两类，**分开记录**，因为它们的机制和重新同步时要做的事不一样。
 
-#### 内联层补丁（8 处，不改上游文件）
+#### 内联层补丁（12 处，不改上游文件）
 
 只在把 `dist/client.js` 内联进 `src/client.js` 时应用，写在 `scripts/sync-client.mjs` 的
 `PATCHES` 表里，每条都有「为什么」，并被 `vendor/dsh-threads/VENDORED.md` 与
@@ -56,6 +56,10 @@ Copyright (c) 2026 fky — MIT
 | 6 | 这类行不显示 `#0`，改显示看板图标 | 它不是讨论串编号，不该编一个号 |
 | 7 | 新增 `openBoardWaiting()` / `boardWaitingRows()` 两个小函数 | 上面两条的实现；它们只读本插件通过 `threadsWaitingBridge` 提供的真实数据 |
 | 8 | 新增 ⋮ 菜单的「重命名 / Rename」项（中英文案 + 带单色铅笔图标的菜单项 + act 分支） | 用户截图里菜单第一条是重命名；点它**打开上游原装的项目设置**，再由 `globalThis.__dshProjectHubFocusName` 聚焦它自己的名称输入框。不替换上游面板 |
+| 9 | 新增「环境 / Environment」页签，并把主文件夹块从「通用」移进去（中英文案 + 导航项 + 移动块） | 对齐 Claude 的 通用/记忆/环境/使用情况/高级；文件夹与辅助目录集中到「环境」 |
+| 10 | 给设置对话框加两个只读 data 属性（项目 id、当前页签） | 注入器据此把我们的内容放进正确的页签，且不需要看板的「当前项目」 |
+| 12 | 侧栏项目列表排序改为调用本包的 `__dshProjectHubOrderProjects` | 置顶保持宿主顺序、其余按最近活跃倒序、时间并列时按标题兜底，侧栏与看板同一口径 |
+| 11 | 项目设置保存后调用注入文本重建钩子 | 上游保存后不重建我们注入的「目标」段；在 `refreshProjects()` 后调用 `globalThis.__dshProjectHubAfterSave`，让保存立刻反映到提示词，并给用户「已注入」的依据 |
 
 #### 内嵌文件上的逐字节修改（3 条，`dist/client.js`）
 

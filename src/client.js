@@ -558,6 +558,8 @@ const listeners = /* @__PURE__ */ new Set();
 const rowSelector = (kind, id) => `[data-row-key="${kind}:${id.replace(/["\\]/g, "\\$&")}"]`;
 /** The "Projects" section's rows: active projects, pinned first, then by latest activity. */
 function sidebarProjects(projects) {
+	const bridge = typeof globalThis !== "undefined" ? globalThis.__dshProjectHubOrderProjects : void 0;
+	if (typeof bridge === "function") return bridge(projects);
 	return projects.filter((project) => !project.archived).sort((a, b) => a.pinned !== b.pinned ? a.pinned ? -1 : 1 : b.lastActivity.localeCompare(a.lastActivity));
 }
 /**
@@ -1427,6 +1429,7 @@ const zh = {
 	"settings.title": "项目设置",
 	"settings.general": "通用",
 	"settings.memory": "记忆",
+	"settings.environment": "环境",
 	"settings.nameIcon": "名称和图标",
 	"settings.chooseIcon": "选择图标",
 	"settings.goal": "目标",
@@ -1586,6 +1589,7 @@ const en = {
 	"settings.title": "Project settings",
 	"settings.general": "General",
 	"settings.memory": "Memory",
+	"settings.environment": "Environment",
 	"settings.nameIcon": "Name and icon",
 	"settings.chooseIcon": "Choose an icon",
 	"settings.goal": "Goal",
@@ -2250,6 +2254,14 @@ const SECTIONS = [
 		})
 	},
 	{
+		id: "environment",
+		label: "settings.environment",
+		icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ProjectIcon, {
+			id: "folder",
+			size: 16
+		})
+	},
+	{
 		id: "usage",
 		label: "settings.usage",
 		icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ProjectIcon, {
@@ -2295,6 +2307,9 @@ function ProjectSettings({ project, open, onClose, t }) {
 				...patch
 			});
 			await refreshProjects();
+			// The host bundle injects the goal into every prompt: rebuild that text
+			// now instead of waiting for its sweep. (patched by dsh-claude-project-ui)
+			if (typeof globalThis !== "undefined" && typeof globalThis.__dshProjectHubAfterSave === "function") globalThis.__dshProjectHubAfterSave(project.id);
 			return true;
 		} catch (failure) {
 			setError(t("settings.saveFailed", { error: failure instanceof Error ? failure.message : String(failure) }));
@@ -2327,6 +2342,7 @@ function ProjectSettings({ project, open, onClose, t }) {
 		className: "dsht-dialog dsht-settings",
 		children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 			className: "dsht-settings-layout",
+			"data-dsht-project": project.id,
 			children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("nav", {
 				className: "dsht-settings-nav",
 				"aria-label": t("settings.title"),
@@ -2357,6 +2373,7 @@ function ProjectSettings({ project, open, onClose, t }) {
 					})]
 				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 					className: "dsht-settings-body",
+					"data-dsht-section": section,
 					children: [error === null ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
 						className: "dsht-error",
 						children: error
@@ -2449,25 +2466,24 @@ function ProjectSettings({ project, open, onClose, t }) {
 							save,
 							t
 						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-							className: "dsht-setting-block",
-							children: [
-								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-									className: "dsht-setting-title",
-									children: t("settings.folder")
-								}),
-								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-									className: "dsht-setting-hint",
-									children: t("settings.folderHint")
-								}),
-								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-									className: "dsht-setting-path dsht-mono",
-									title: project.folder,
-									children: project.folder
-								})
-							]
-						})
-					] }) : section === "usage" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(UsageSection, {
+					] }) : section === "environment" ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "dsht-setting-block",
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								className: "dsht-setting-title",
+								children: t("settings.folder")
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								className: "dsht-setting-hint",
+								children: t("settings.folderHint")
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								className: "dsht-setting-path dsht-mono",
+								title: project.folder,
+								children: project.folder
+							})
+						]
+					}) : section === "usage" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(UsageSection, {
 						project,
 						t
 					}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
@@ -4503,6 +4519,13 @@ exports.inject = inject;
     const REFRESH_ROUTE = "/project-hub/refresh";
     const PROJECT_ROUTE = "/project-hub/project";
     const THREADS_INSTALL_ROUTE = "/project-hub/threads-install";
+    // Disabling the OTHER copy (never ours) is one host call; the button is the
+    // only way to trigger it.
+    const THREADS_DISABLE_ROUTE = "/project-hub/threads-disable";
+    // dsh-auto-memory: one probe (three states) and one action through the host's
+    // own plugin manager. This plugin never stores or reads memories itself.
+    const AUTO_MEMORY_ROUTE = "/project-hub/auto-memory";
+    const AUTO_MEMORY_ACTION_ROUTE = "/project-hub/auto-memory/action";
     /**
      * dsh-threads' own browser API (its RPC table): the panel changes the goal,
      * the name and the icon there, and archives a project there. That is the
@@ -4706,6 +4729,59 @@ exports.inject = inject;
         "inject.loading": "读取中…",
         "inject.failed": "读取项目数据失败：{error}",
         "inject.notLinked": "这个文件夹没对上任何项目——约定暂时只读；在会话「…」菜单里选「设为项目」后即可编辑。",
+        "inject.env.title": "辅助目录",
+        "inject.env.hint": "主文件夹决定新会话的工作目录；列在这里的辅助目录会一起挂给这个项目的会话。",
+        "inject.env.empty": "还没有辅助目录。",
+        "inject.env.manage": "管理文件夹…",
+        "threads.conflict.banner": "检测到官方 dsh-threads 也在运行，两个会冲突。停用它",
+        "threads.conflict.body": "本插件自带同一份讨论串能力。两个同时启用时，存储域 dsh_threads 只能被一方打开；点下面的按钮停用官方那份，重启 DSH 后只保留这份。",
+        "threads.conflict.disable": "停用它",
+        "threads.conflict.disabling": "正在停用…",
+        "threads.conflict.disabled": "已停用",
+        "threads.conflict.disabledRestart": "已停用，重启 DSH 生效",
+        "threads.conflict.failed": "停用失败：{error}",
+        "threads.conflict.errorTitle": "线程数据被另一个 dsh-threads 占用",
+        "threads.conflict.errorBody": "存储域 dsh_threads 已被官方 dsh-threads 打开，本插件读不到线程数据；项目的其它部分仍然可用。停用官方那份并重启即可恢复。",
+        "threads.conflict.errorDetail": "原因：{error}",
+        "autoResolve.title": "自动已解决",
+        "autoResolve.hint": "线程最后一次活动超过 N 天、且最后一次回报是「完成」时，自动移到已解决；正在运行、待你拍板、受阻或已解决的一律不动。",
+        "autoResolve.daysLabel": "天数（1–30）",
+        "autoResolve.save": "保存",
+        "autoResolve.saved": "已保存：超过 {days} 天无活动的已完成线程会自动移到已解决（立即生效）。",
+        "autoResolve.clamped": "已按 {min}–{max} 夹住为 {value} 天。",
+        "autoResolve.failed": "保存失败：{error}",
+        "autoResolve.badge": "自动",
+        "autoResolve.badgeHint": "由「自动已解决」移入，不是你手动点的。",
+        "autoResolve.count": "已自动解决 {count} 条（超过 {days} 天无活动的已完成线程）",
+        "autoResolve.countHint": "这些线程没有新消息后由本插件自动移入；发新消息后会自动退回空闲。",
+        "goalStatus.title": "目标生效",
+        "goalStatus.ready": "主对话的目标由 dsh-threads 自己注入；讨论串那一半由本插件补（本项目 {count} 个）。保存后立即重建。",
+        "goalStatus.readyNoCount": "主对话的目标由 dsh-threads 自己注入；讨论串那一半由本插件补。保存后立即重建。",
+        "goalStatus.saving": "正在重建注入文本…",
+        "goalStatus.saved": "已保存并重建：主对话（dsh-threads 注入）+ {count} 个讨论串（本插件注入），下一步生效。",
+        "goalStatus.savedNoCount": "已保存并重建：主对话由 dsh-threads 注入，讨论串由本插件补上，下一步生效。",
+        "goalStatus.stale": "已保存；重建注入文本失败，最迟 10 秒的自动同步会重试。",
+        "goalStatus.where": "两处读的是 dsh-threads 的同一个 goal 字段——看板显示的也是它，不另存一份。",
+        "memory.title": "自动记忆",
+        "memory.loading": "正在读取插件状态…",
+        "memory.unknown": "无法读取插件状态（不影响其它设置）。",
+        "memory.missing.hint": "没安装 dsh-auto-memory。它给 DSH 补上持久记忆：纯 Markdown 文件，无服务器、无 embedding。",
+        "memory.installed.hint": "已安装但未启用（不在当前 profile 的 bundles 里）；启用后重启 DSH 生效。",
+        "memory.enabled.hint": "已启用：每个请求都会把记忆索引注入系统提示词（没有记忆时零占用）。",
+        "memory.version": "已安装版本 {version}。",
+        "memory.how.write": "让它记住：在对话里直接说「记住：……」，模型会调 memory_write；一条记忆 = $DSH_HOME/memory/ 下的一个 Markdown 文件。",
+        "memory.how.change": "改或忘：在它的记忆面板里编辑 / 置顶 / 停用 / 删除；也可以让模型更新（先查重再更新，不堆叠）。",
+        "memory.how.trust": "信任状态：新记忆先是 candidate，verified 只能由你在记忆面板里授予；disputed / superseded 不再注入。",
+        "memory.how.see": "看它记了什么：打开 dsh-auto-memory 自己的记忆面板；面板里也能导出到 AGENTS.md。",
+        "memory.how.scope": "作用域：用户级跨项目生效，项目级只在本项目；带有效期的记忆过期后停止注入。",
+        "memory.enable": "启用",
+        "memory.install": "安装",
+        "memory.busy": "处理中…",
+        "memory.result.restart": "已应用；重启 DSH 后生效。",
+        "memory.result.live": "已应用，下一次请求生效。",
+        "memory.result.failed": "操作失败：{error}",
+        "memory.manual": "这里没有一键通道，在 CLI 里运行：{command}",
+        "memory.manualMarket": "这里没有一键通道，请到插件市场安装 / 启用 dsh-auto-memory。",
         "extras.save": "保存",
         "extras.cancel": "取消",
         "extras.archive": "归档",
@@ -4882,6 +4958,59 @@ exports.inject = inject;
         "inject.loading": "Loading…",
         "inject.failed": "Could not load the project: {error}",
         "inject.notLinked": "This folder matches no project — the conventions are read-only for now. Choose \"Make project\" in a conversation's \"…\" menu to edit them.",
+        "inject.env.title": "Auxiliary folders",
+        "inject.env.hint": "The main folder decides where new sessions start; the auxiliary folders listed here are mounted for this project's conversations too.",
+        "inject.env.empty": "No auxiliary folders yet.",
+        "inject.env.manage": "Manage folders…",
+        "threads.conflict.banner": "The official dsh-threads is running too, and the two conflict. Disable it",
+        "threads.conflict.body": "This plugin carries the same thread half itself. When both are enabled, only one can hold the dsh_threads storage domain; disable the official copy below and restart DSH to keep this one.",
+        "threads.conflict.disable": "Disable it",
+        "threads.conflict.disabling": "Disabling…",
+        "threads.conflict.disabled": "Disabled",
+        "threads.conflict.disabledRestart": "Disabled; restart DSH to apply",
+        "threads.conflict.failed": "Could not disable it: {error}",
+        "threads.conflict.errorTitle": "The thread data is held by another dsh-threads",
+        "threads.conflict.errorBody": "The official dsh-threads already owns the dsh_threads storage domain, so this copy cannot read the thread data. The rest of the project still works; disable the official copy and restart to recover.",
+        "threads.conflict.errorDetail": "Reason: {error}",
+        "autoResolve.title": "Auto-resolve",
+        "autoResolve.hint": "A thread whose last activity is older than N days and whose last report was \"done\" moves to resolved automatically. Running, waiting-for-you, blocked and already-resolved threads are never touched.",
+        "autoResolve.daysLabel": "Days (1–30)",
+        "autoResolve.save": "Save",
+        "autoResolve.saved": "Saved: finished threads idle for more than {days} days move to resolved from now on.",
+        "autoResolve.clamped": "Clamped to {value} days (allowed {min}–{max}).",
+        "autoResolve.failed": "Could not save: {error}",
+        "autoResolve.badge": "auto",
+        "autoResolve.badgeHint": "Moved here by the auto-resolve rule, not by you.",
+        "autoResolve.count": "{count} moved to resolved automatically (finished threads idle for more than {days} days)",
+        "autoResolve.countHint": "This plugin moved them after they went quiet; a new message reopens one automatically.",
+        "goalStatus.title": "Goal in the prompt",
+        "goalStatus.ready": "dsh-threads injects the goal into the main conversation itself; this plugin fills the thread half ({count} threads in this project). Saving rebuilds both right away.",
+        "goalStatus.readyNoCount": "dsh-threads injects the goal into the main conversation itself; this plugin fills the thread half. Saving rebuilds both right away.",
+        "goalStatus.saving": "Rebuilding the injected text…",
+        "goalStatus.saved": "Saved and rebuilt: the main conversation (dsh-threads) and {count} threads (this plugin) see it on their next step.",
+        "goalStatus.savedNoCount": "Saved and rebuilt: dsh-threads injects the main copy and this plugin fills the threads; both take effect on the next step.",
+        "goalStatus.stale": "Saved, but rebuilding the injected text failed; the 10-second sync will retry.",
+        "goalStatus.where": "Both read dsh-threads' own goal field — the board shows the same value, never a copy.",
+        "memory.title": "Auto memory",
+        "memory.loading": "Reading the plugin state…",
+        "memory.unknown": "Could not read the plugin state (the rest of the settings are unaffected).",
+        "memory.missing.hint": "dsh-auto-memory is not installed. It gives DSH persistent memory: plain Markdown files, no server, no embeddings.",
+        "memory.installed.hint": "Installed but not enabled (it is not in this profile's bundles). Enabling it takes effect after a DSH restart.",
+        "memory.enabled.hint": "Enabled: every request carries the memory index in the system prompt (zero bytes when there are no memories).",
+        "memory.version": "Installed version {version}.",
+        "memory.how.write": "To make it remember: say \"remember: …\" in the conversation; the model calls memory_write, and one memory is one Markdown file under $DSH_HOME/memory/.",
+        "memory.how.change": "To change or forget: edit / pin / disable / delete it in its memory panel, or ask the model to update it (it checks for duplicates first).",
+        "memory.how.trust": "Trust states: a new memory starts as candidate; only you can grant verified in the panel; disputed or superseded memories are not injected.",
+        "memory.how.see": "To see what it remembers: open dsh-auto-memory's own memory panel; it can also export to AGENTS.md.",
+        "memory.how.scope": "Scope: user-level memories apply across projects, project-level ones only here; memories with an expiry stop being injected once expired.",
+        "memory.enable": "Enable",
+        "memory.install": "Install",
+        "memory.busy": "Working…",
+        "memory.result.restart": "Applied; restart DSH to load it.",
+        "memory.result.live": "Applied; it takes effect on the next request.",
+        "memory.result.failed": "The action failed: {error}",
+        "memory.manual": "No one-click path here. Run this in a CLI: {command}",
+        "memory.manualMarket": "No one-click path here. Install / enable dsh-auto-memory from the plugin market.",
         "extras.save": "Save",
         "extras.cancel": "Cancel",
         "extras.archive": "Archive",
@@ -5416,6 +5545,152 @@ exports.inject = inject;
     }
 
     /**
+     * One project's activity key for ordering — the SAME value the board calls
+     * `activity`.
+     *
+     * dsh-threads' sidebar rows carry it as `lastActivity` (its host `list()`
+     * computes max(thread.updatedAt) over the project and falls back to
+     * project.updatedAt); our board rows carry `activity` computed from the same
+     * two fields (src/project.js projectActivity). Reading both names here keeps
+     * the sidebar and the board on one ordering rule, and a record with neither
+     * sorts last instead of throwing.
+     */
+    function projectActivityKey(project) {
+      if (project === null || typeof project !== "object") return "";
+      if (typeof project.activity === "string" && project.activity.length > 0) return project.activity;
+      if (typeof project.lastActivity === "string" && project.lastActivity.length > 0) return project.lastActivity;
+      if (typeof project.updatedAt === "string") return project.updatedAt;
+      return "";
+    }
+
+    /**
+     * The sidebar's project order: pinned first (in the order the host sent them,
+     * never re-sorted), then everyone else newest activity first, ties by title
+     * and finally by id — a ruler-shaped order, so two renders of the same data
+     * can never disagree (jumpy lists are worse than a flat one).
+     */
+    function sidebarProjectOrder(projects) {
+      const list = Array.isArray(projects) ? projects.slice() : [];
+      const pinned = [];
+      const others = [];
+      for (const project of list) {
+        if (project === null || typeof project !== "object") continue;
+        if (project.archived === true) continue;
+        if (project.pinned === true) pinned.push(project);
+        else others.push(project);
+      }
+      others.sort((a, b) => {
+        const left = projectActivityKey(a);
+        const right = projectActivityKey(b);
+        // ISO-8601 strings sort lexicographically; newest first.
+        if (left !== right) return left < right ? 1 : -1;
+        const byTitle = String(a.title ?? "").localeCompare(String(b.title ?? ""));
+        if (byTitle !== 0) return byTitle;
+        return String(a.id ?? "").localeCompare(String(b.id ?? ""));
+      });
+      return pinned.concat(others);
+    }
+
+    // ---------- auto-resolve idle finished threads ----------
+    // A thread is moved to the resolved group when its last activity is at least
+    // "autoResolveDays" old AND its last report was exactly "done". Running,
+    // waiting-for-you, blocked and already-resolved threads are never touched.
+    // The judgement runs once per board snapshot (no timer, no polling); a marker
+    // in localStorage keeps "we moved it" visible and stops a second pass from
+    // re-judging the same thread.
+    const AUTO_RESOLVE_KEY = "project-hub:auto-resolved";
+    const AUTO_RESOLVE_SKIP_STATES = ["running", "queued", "waiting", "resolved"];
+
+    function autoResolveMarkers() {
+      try {
+        const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(AUTO_RESOLVE_KEY);
+        const parsed = raw === null ? null : JSON.parse(raw);
+        return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+      } catch (error) {
+        return {};
+      }
+    }
+
+    function saveAutoResolveMarkers(markers) {
+      try {
+        if (typeof localStorage === "undefined") return;
+        localStorage.setItem(AUTO_RESOLVE_KEY, JSON.stringify(markers));
+      } catch (error) {
+        // storage full / disabled: the next pass simply re-judges
+      }
+    }
+
+    /** Is this thread ready to be moved to the resolved group? */
+    function autoResolveDue(thread, now, days, marked) {
+      if (thread === null || typeof thread !== "object") return false;
+      if (typeof thread.id !== "string" || thread.id.length === 0) return false;
+      if (marked !== null && marked !== undefined && Object.hasOwn(marked, thread.id)) return false;
+      if (AUTO_RESOLVE_SKIP_STATES.includes(thread.state)) return false;
+      // Only a clean finish counts; a decision, a block or a failure stays open.
+      if (thread.reportStatus !== "done") return false;
+      const at = Date.parse(String(thread.at ?? ""));
+      if (!Number.isFinite(at)) return false;
+      return now - at >= days * 86400000;
+    }
+
+    /**
+     * One snapshot's worth of decisions.
+     *
+     * `due` — threads to resolve now. `reopen` — ids we resolved earlier that are
+     * OPEN again (dsh-threads unresolves a thread when a new message starts a
+     * round, so the row reappears); their marker is dropped so a later idle
+     * period can resolve them again.
+     */
+    function autoResolvePlan(projects, now, days, marked) {
+      const openIds = new Set();
+      const due = [];
+      for (const project of projects ?? []) {
+        if (project === null || typeof project !== "object") continue;
+        for (const thread of project.threads ?? []) {
+          if (thread === null || typeof thread !== "object" || typeof thread.id !== "string") continue;
+          openIds.add(thread.id);
+          if (autoResolveDue(thread, now, days, marked)) due.push(thread.id);
+        }
+      }
+      const reopen = Object.keys(marked ?? {}).filter((id) => openIds.has(id));
+      return { due, reopen };
+    }
+
+    let autoResolveBusy = false;
+
+    /** One pass, at the end of a board snapshot. Never throws into the caller. */
+    function runAutoResolve(data) {
+      if (autoResolveBusy || data === null || typeof data !== "object") return;
+      const settings = settingsStore.getSnapshot();
+      const days = typeof settings.autoResolveDays === "number" ? settings.autoResolveDays : 3;
+      const marked = autoResolveMarkers();
+      const plan = autoResolvePlan(data.projects, Date.now(), days, marked);
+      if (plan.due.length === 0 && plan.reopen.length === 0) return;
+      autoResolveBusy = true;
+      Promise.all(
+        plan.due.map((id) =>
+          callThreadsHost("threads.resolve", { id }).then(
+            () => {
+              marked[id] = new Date().toISOString();
+            },
+            (failure) => {
+              warn("auto-resolve failed for " + id + ": " + messageOf(failure));
+            }
+          )
+        )
+      )
+        .then(() => {
+          for (const id of plan.reopen) delete marked[id];
+          saveAutoResolveMarkers(marked);
+          if (plan.due.length > 0) setTimeout(() => invalidateBoard(), 400);
+        })
+        .catch(() => {})
+        .finally(() => {
+          autoResolveBusy = false;
+        });
+    }
+
+    /**
      * The block the board shows when no project is current.
      *
      * A conversations that is not linked to a project still sees every project:
@@ -5471,13 +5746,25 @@ exports.inject = inject;
             // computed yet arrive as usage: null and are filled in the background.
             usage: usageBlock(json.usage)
           };
+          // The host is the persisted truth for the panel's own preferences; the
+          // auto-resolve scan reads the (clamped) window from it.
+          settingsStore.adopt(json.settings);
+          // "自动" markers and the one scan of this snapshot (no timer, no poll).
+          const markers = autoResolveMarkers();
+          for (const project of data.projects) {
+            for (const thread of project.threads ?? []) {
+              if (thread !== null && typeof thread === "object" && Object.hasOwn(markers, String(thread.id ?? ""))) {
+                thread.autoResolved = true;
+              }
+            }
+          }
+          data.autoResolvedCount = Object.keys(markers).length;
+          runAutoResolve(data);
           boardCache.data = data;
           boardCache.at = Date.now();
           // The sidebar's waiting section reads the same snapshot: one fetch,
           // two surfaces, so the count there cannot disagree with the board.
           refreshWaitingRows(data);
-          // The host is the persisted truth for the panel's own preferences.
-          settingsStore.adopt(json.settings);
           return data;
         })
         .finally(() => {
@@ -5563,21 +5850,88 @@ exports.inject = inject;
     }
 
     /**
-     * One project's own data, looked up by folder path.
+     * One project's own data.
      *
-     * The injector that adds our sections to dsh-threads' own settings dialog only
-     * knows the folder the dialog renders; a folder is unique on this machine, so
-     * the host resolves the project from it.
+     * The injector prefers the project id the native dialog exposes
+     * (`data-dsht-project`, a vendor-patched attribute); a folder path is the
+     * fallback for a host that did not get that attribute — folders are unique.
      */
-    function fetchProject(folder) {
+    function fetchProject(lookup) {
+      const source = typeof lookup === "string" ? { folder: lookup } : lookup !== null && typeof lookup === "object" ? lookup : {};
+      const body = {};
+      if (typeof source.projectId === "string" && source.projectId.length > 0) body.projectId = source.projectId;
+      else body.folder = String(source.folder ?? "");
       return fetch(PROJECT_ROUTE, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ folder: String(folder ?? "") })
+        body: JSON.stringify(body)
       })
         .then((response) => response.json())
         .then((json) => {
           if (!json || json.ok !== true) throw new Error((json && json.error) || "project route returned nothing");
+          return json;
+        });
+    }
+
+    /** Disable the upstream dsh-threads copy through DSH's plugin manager. */
+    function postThreadsDisable() {
+      return fetch(THREADS_DISABLE_ROUTE, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-project-hub": "1" },
+        body: "{}"
+      })
+        .then((response) => response.json().then((json) => ({ response, json })))
+        .then(({ response, json }) => {
+          if (!json || typeof json !== "object") throw new Error("threads disable returned nothing");
+          if (!response.ok) throw new Error(String(json.message ?? json.error ?? "HTTP " + response.status));
+          return json;
+        });
+    }
+
+    /**
+     * What the board says about the upstream copy: a banner whenever it is
+     * enabled alongside ours, and an error state when the storage domain is
+     * already held (two owners cannot share dsh_threads).
+     */
+    function threadsConflictView(threads) {
+      const block = threads !== null && typeof threads === "object" ? threads : null;
+      const upstream = block !== null && block.upstream !== null && typeof block.upstream === "object" ? block.upstream : null;
+      const error = block !== null && block.error !== null && typeof block.error === "object" ? block.error : null;
+      return {
+        banner: upstream !== null && upstream.enabled === true,
+        error: block !== null && block.conflict === true,
+        detail: error !== null && typeof error.message === "string" && error.message.length > 0 ? error.message : null
+      };
+    }
+
+    /** Which of the three states dsh-auto-memory is in for the running profile. */
+    function fetchAutoMemory() {
+      return fetch(AUTO_MEMORY_ROUTE, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}"
+      })
+        .then((response) => response.json())
+        .then((json) => {
+          if (!json || json.ok !== true || json.memory === null || typeof json.memory !== "object") {
+            throw new Error((json && json.error) || "auto-memory route returned nothing");
+          }
+          return json.memory;
+        });
+    }
+
+    /** Enable or install it through DSH's plugin manager (never by writing the profile). */
+    function postAutoMemory(action) {
+      const wanted = action === "install" ? "install" : "enable";
+      return fetch(AUTO_MEMORY_ACTION_ROUTE, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-project-hub": "1" },
+        body: JSON.stringify({ action: wanted })
+      })
+        .then((response) => response.json().then((json) => ({ response, json })))
+        .then(({ response, json }) => {
+          if (!response.ok) throw new Error(String(json?.error ?? "HTTP " + response.status));
+          if (!json || typeof json !== "object") throw new Error("auto-memory action returned nothing");
           return json;
         });
     }
@@ -6207,6 +6561,19 @@ exports.inject = inject;
       conventionsInputRow: { display: "flex", alignItems: "center", gap: 4, marginTop: 6 },
       // The no-current-project block: a panel, not a line, because it carries the
       // explanation the user needs when the board has no "current" card.
+      // The "other copy is running" block: a warning, not a dialog.
+      conflict: {
+        border: "1px solid rgba(232,106,106,0.45)",
+        background: "rgba(232,106,106,0.07)",
+        borderRadius: RADIUS,
+        padding: "8px 10px",
+        margin: "0 0 " + SPACE + "px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 4
+      },
+      conflictTitle: { fontSize: 12, fontWeight: 600 },
+      conflictBody: { fontSize: 11, lineHeight: 1.6, opacity: 0.8 },
       noCurrent: {
         border: "1px solid " + BORDER,
         borderRadius: RADIUS,
@@ -6283,6 +6650,16 @@ exports.inject = inject;
         padding: "1px 8px",
         border: "1px dashed " + BORDER,
         borderRadius: 999,
+        whiteSpace: "nowrap"
+      },
+      autoBadge: {
+        flex: "0 0 auto",
+        fontSize: 10,
+        lineHeight: 1.5,
+        padding: "0 6px",
+        borderRadius: 999,
+        border: "1px dashed " + BORDER_STRONG,
+        opacity: 0.65,
         whiteSpace: "nowrap"
       },
       goalBlock: { marginTop: SPACE },
@@ -6459,6 +6836,9 @@ exports.inject = inject;
         h(StatusDot, { code }),
         h("span", { style: S.threadN }, "#" + thread.n),
         h("span", { style: S.threadTitle, title: thread.title || "" }, thread.title || ""),
+        // "Moved by the host, not by you": the badge only exists for rows our own
+        // auto-resolve pass resolved (the marker is written at that moment).
+        thread.autoResolved === true ? h("span", { style: S.autoBadge, title: t("autoResolve.badgeHint") }, t("autoResolve.badge")) : null,
         h("span", { style: S.stateWord }, t("thread." + code))
       );
     }
@@ -7757,6 +8137,34 @@ exports.inject = inject;
           : t("board.section.all", { count: total });
       // No current project is a state, not an error: explain it and keep the list.
       const noCurrent = state === "board" && data.currentProjectId === null && total > 0 ? noCurrentProjectNote(t, total) : null;
+      // The upstream copy: a banner when it is enabled, an error state when it
+      // actually holds dsh_threads. Both carry the same "disable it" button.
+      const conflict = threadsConflictView(data.threads);
+      const [disable, setDisable] = React.useState({ phase: "idle", restart: false, error: null });
+      const runDisable = () => {
+        if (disable.phase === "running") return;
+        setDisable({ phase: "running", restart: false, error: null });
+        postThreadsDisable().then(
+          (answer) => setDisable({ phase: "done", restart: answer?.restartRequired === true, error: null }),
+          (failure) => setDisable({ phase: "failed", restart: false, error: messageOf(failure) })
+        );
+      };
+      const disableRow = () =>
+        h(
+          "div",
+          { style: { marginTop: 6, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } },
+          h(
+            "button",
+            { type: "button", style: S.button, disabled: disable.phase === "running", onClick: runDisable },
+            disable.phase === "running" ? t("threads.conflict.disabling") : t("threads.conflict.disable")
+          ),
+          disable.phase === "done"
+            ? h("span", { style: S.noticeHint }, disable.restart ? t("threads.conflict.disabledRestart") : t("threads.conflict.disabled"))
+            : null,
+          disable.phase === "failed"
+            ? h("span", { style: S.noticeHint }, t("threads.conflict.failed", { error: disable.error ?? "" }))
+            : null
+        );
 
       return h(
         "div",
@@ -7788,6 +8196,27 @@ exports.inject = inject;
           versionWarning === null
             ? null
             : h("div", { style: S.warn }, t("board.versionWarn", { version: versionWarning, baseline: THREADS_BASELINE })),
+          conflict.banner
+            ? h(
+                "div",
+                { style: S.conflict, role: "alert" },
+                h("div", { style: S.conflictTitle }, t("threads.conflict.banner")),
+                h("div", { style: S.conflictBody }, t("threads.conflict.body")),
+                disableRow()
+              )
+            : null,
+          conflict.error
+            ? h(
+                "div",
+                { style: S.conflict, role: "alert" },
+                h("div", { style: S.conflictTitle }, t("threads.conflict.errorTitle")),
+                h("div", { style: S.conflictBody }, t("threads.conflict.errorBody")),
+                conflict.detail === null
+                  ? null
+                  : h("div", { style: S.conflictBody }, t("threads.conflict.errorDetail", { error: conflict.detail })),
+                disableRow()
+              )
+            : null,
           state === "board" && conventionLine !== null
             ? h(
                 "button",
@@ -7827,6 +8256,13 @@ exports.inject = inject;
                   )
                 )
               ),
+          data.autoResolvedCount > 0
+            ? h(
+                "div",
+                { style: S.emptyLine, title: t("autoResolve.countHint") },
+                t("autoResolve.count", { count: data.autoResolvedCount, days: settings.autoResolveDays })
+              )
+            : null,
           board.loading && total === 0 ? h("div", { style: S.emptyLine }, t("board.loading")) : null,
           !board.loading && board.error === null && state === "no-threads"
             ? h(NoThreadsNotice, {
@@ -8423,6 +8859,8 @@ exports.inject = inject;
     }
 
     const SETTINGS_SECTIONS_ATTR = "data-project-hub-settings-sections";
+    // The three tabs this plugin adds content to. Anything else is upstream's own.
+    const SETTINGS_INJECT_SECTIONS = ["general", "memory", "usage", "environment"];
 
     /** One small element; the injected sections are plain DOM on purpose. */
     function settingsNode(doc, tag, className, text) {
@@ -8433,21 +8871,27 @@ exports.inject = inject;
     }
 
     /**
-     * Entry E: our two sections inside dsh-threads' own project settings dialog.
+     * Entry E: our content inside dsh-threads' own project settings dialog.
      *
      * Plain DOM, not a nested React root. The dialog belongs to another plugin,
      * the client bundle may be React 19 (no `ReactDOM.render`) and the loader may
      * not expose `react-dom/client` — a React mount can therefore fail silently,
-     * and a silent failure is exactly how this feature once became invisible. These
-     * sections always render: even when the folder matches no project, the titles
-     * are there with a visible "not linked" line.
+     * and a silent failure is exactly how this feature once became invisible.
      *
-     * Data comes from POST /project-hub/project keyed by the FOLDER the dialog
-     * shows — never from the board's "current project", which can be null.
+     * The tab is read from `data-dsht-section` and the project from
+     * `data-dsht-project` (both set by vendor patches on the native dialog), so
+     * nothing here depends on the board's "current project" or on a folder being
+     * visible in the current tab:
+     *   memory       -> 项目约定, after dsh-threads' instructions block
+     *   usage        -> 使用情况, at the end of the tab
+     *   environment  -> 辅助目录, after the folder block
+     * Every branch also renders when the anchor is missing (appended to the body)
+     * and when the project cannot be resolved (a visible "not linked" line).
      */
     function createSettingsInjector(options) {
       const doc = options && options.document ? options.document : null;
       const t = options && typeof options.t === "function" ? options.t : () => "";
+      const openFolder = options && typeof options.openFolder === "function" ? options.openFolder : () => {};
       let observer = null;
       let pending = null;
       let entry = null;
@@ -8464,22 +8908,96 @@ exports.inject = inject;
         entry = null;
       }
 
-      function anchorOf(dialog) {
+      function readAttr(node, name) {
         try {
-          const path = dialog.querySelector(".dsht-settings-body .dsht-setting-path");
-          if (path === null || path === undefined) return null;
-          const block = typeof path.closest === "function" ? path.closest(".dsht-setting-block") : null;
-          if (block === null || block === undefined) return null;
-          const folder = String(path.getAttribute("title") ?? path.textContent ?? "").trim();
-          return { block, folder };
+          if (node === null || node === undefined || typeof node.getAttribute !== "function") return "";
+          const value = node.getAttribute(name);
+          return value === null || value === undefined ? "" : String(value).trim();
         } catch (error) {
-          return null;
+          return "";
         }
+      }
+
+      /** Everything the injector needs from the open dialog, or null. */
+      function inspect() {
+        let dialog = null;
+        try {
+          dialog = doc === null ? null : doc.querySelector(".dsht-settings");
+        } catch (error) {
+          dialog = null;
+        }
+        if (dialog === null) return null;
+        let body = null;
+        try {
+          body = typeof dialog.querySelector === "function" ? dialog.querySelector(".dsht-settings-body") : null;
+        } catch (error) {
+          body = null;
+        }
+        if (body === null) return null;
+        let holder = null;
+        try {
+          holder = typeof dialog.querySelector === "function" ? dialog.querySelector("[data-dsht-project]") : null;
+        } catch (error) {
+          holder = null;
+        }
+        let folder = "";
+        try {
+          const path = typeof body.querySelector === "function" ? body.querySelector(".dsht-setting-path") : null;
+          folder = path === null || path === undefined ? "" : String(path.getAttribute("title") ?? path.textContent ?? "").trim();
+        } catch (error) {
+          folder = "";
+        }
+        return {
+          body,
+          section: readAttr(body, "data-dsht-section"),
+          projectId: readAttr(holder, "data-dsht-project"),
+          folder
+        };
+      }
+
+      /** Where the block goes in this tab; the body is the fallback, never "nowhere". */
+      function anchorFor(found) {
+        const blockFrom = (selector) => {
+          try {
+            const node = typeof found.body.querySelector === "function" ? found.body.querySelector(selector) : null;
+            if (node === null || node === undefined || typeof node.closest !== "function") return null;
+            const block = node.closest(".dsht-setting-block");
+            return block === null || block === undefined ? null : block;
+          } catch (error) {
+            return null;
+          }
+        };
+        const block =
+          found.section === "general" || found.section === "memory"
+            ? blockFrom(".dsht-setting-textarea")
+            : found.section === "environment"
+              ? blockFrom(".dsht-setting-path")
+              : null;
+        if (block !== null) return { parent: block.parentNode, before: block.nextSibling };
+        return { parent: found.body, before: null };
       }
 
       function addLine(parent, text, className) {
         parent.appendChild(settingsNode(doc, "div", className, text));
         return parent;
+      }
+
+      function titleOf(section) {
+        return section === "memory" ? t("conventions.title") : section === "usage" ? t("usage.title") : t("inject.env.title");
+      }
+
+      /** The always-visible block for "loading" / "not linked" / "failed". */
+      function renderState(node, section, message) {
+        const block = settingsNode(doc, "div", "dsht-setting-block");
+        addLine(block, titleOf(section), "dsht-setting-title");
+        addLine(block, message, "dsht-setting-hint");
+        node.appendChild(block);
+      }
+
+      function stateMessage() {
+        if (entry.noKey) return t("inject.notLinked");
+        if (entry.error !== null) return t("inject.failed", { error: entry.error });
+        return t("inject.loading");
       }
 
       function write(body) {
@@ -8510,9 +9028,7 @@ exports.inject = inject;
         addLine(block, t("conventions.title"), "dsht-setting-title");
         addLine(block, t("conventions.hint"), "dsht-setting-hint");
         if (projectId === null) addLine(block, t("inject.notLinked"), "dsht-setting-hint");
-        if (entry !== null && entry.error !== null) {
-          addLine(block, t("conventions.failed", { error: entry.error }), "dsht-setting-hint");
-        }
+        if (entry.error !== null) addLine(block, t("conventions.failed", { error: entry.error }), "dsht-setting-hint");
         const list = settingsNode(doc, "div", "dsht-setting-list");
         list.setAttribute("style", "display:flex;flex-direction:column;gap:2px;margin-top:6px");
         for (const item of items) {
@@ -8533,9 +9049,7 @@ exports.inject = inject;
           }
           list.appendChild(row);
         }
-        if (items.length === 0) {
-          addLine(block, t("conventions.empty") + " " + t("conventions.emptyHint"), "dsht-setting-hint");
-        }
+        if (items.length === 0) addLine(block, t("conventions.empty") + " " + t("conventions.emptyHint"), "dsht-setting-hint");
         block.appendChild(list);
         const inputRow = settingsNode(doc, "div", "dsht-setting-row");
         inputRow.setAttribute("style", "display:flex;align-items:center;gap:6px;margin-top:6px");
@@ -8550,8 +9064,8 @@ exports.inject = inject;
         const add = settingsNode(doc, "button", "dsht-setting-button", t("conventions.add"));
         add.setAttribute("type", "button");
         add.addEventListener("click", () => {
-          const text = String(input.value ?? "").trim();
-          if (text.length > 0) write({ action: "add", text });
+          const value = String(input.value ?? "").trim();
+          if (value.length > 0) write({ action: "add", text: value });
         });
         inputRow.appendChild(add);
         block.appendChild(inputRow);
@@ -8597,12 +9111,7 @@ exports.inject = inject;
             const tokens = row.usage === null ? "—" : formatTokens(row.usage.total);
             const output = row.usage === null ? "—" : formatTokens(row.usage.output);
             list.appendChild(
-              settingsNode(
-                doc,
-                "div",
-                "dsht-setting-hint",
-                name + " — " + t("usage.row", { output, tokens, share: formatShare(row.share) })
-              )
+              settingsNode(doc, "div", "dsht-setting-hint", name + " — " + t("usage.row", { output, tokens, share: formatShare(row.share) }))
             );
           }
           block.appendChild(list);
@@ -8611,25 +9120,251 @@ exports.inject = inject;
         container.appendChild(block);
       }
 
+      function renderEnvironment(container, data) {
+        const project = data.project !== null && typeof data.project === "object" ? data.project : {};
+        const extra = Array.isArray(project.extraFolders) ? project.extraFolders.filter((path) => typeof path === "string" && path.length > 0) : [];
+        const block = settingsNode(doc, "div", "dsht-setting-block");
+        addLine(block, t("inject.env.title"), "dsht-setting-title");
+        addLine(block, t("inject.env.hint"), "dsht-setting-hint");
+        if (typeof project.folder === "string" && project.folder.length > 0) {
+          addLine(block, t("dialog.currentMain") + " · " + project.folder, "dsht-setting-hint");
+        }
+        if (extra.length === 0) {
+          addLine(block, t("inject.env.empty"), "dsht-setting-hint");
+        } else {
+          const list = settingsNode(doc, "div", "dsht-setting-list");
+          list.setAttribute("style", "display:flex;flex-direction:column;gap:2px;margin-top:6px");
+          for (const path of extra) list.appendChild(settingsNode(doc, "div", "dsht-setting-hint", "· " + path));
+          block.appendChild(list);
+        }
+        const manage = settingsNode(doc, "button", "dsht-setting-button", t("inject.env.manage"));
+        manage.setAttribute("type", "button");
+        manage.addEventListener("click", () => {
+          const folder = typeof project.folder === "string" && project.folder.length > 0 ? project.folder : entry === null ? "" : entry.folder;
+          if (folder.length === 0) return;
+          try {
+            openFolder(folder);
+          } catch (error) {
+            warn("cannot open the folder dialog", error);
+          }
+        });
+        const row = settingsNode(doc, "div", "dsht-setting-row");
+        row.setAttribute("style", "display:flex;align-items:center;gap:6px;margin-top:8px");
+        row.appendChild(manage);
+        block.appendChild(row);
+        container.appendChild(block);
+      }
+
+      /**
+       * "自动记忆 / Auto memory": the memory tab's other block.
+       *
+       * This plugin never stores, reads or injects memories. dsh-auto-memory is
+       * the memory system; this block only reports which of its three states the
+       * profile is in, quotes what that package's README says about interacting
+       * with it, and carries the one click that fixes the two inactive states
+       * (through DSH's own plugin manager).
+       */
+      function renderMemory(container) {
+        const block = settingsNode(doc, "div", "dsht-setting-block");
+        addLine(block, t("memory.title"), "dsht-setting-title");
+        if (entry.memory === undefined) {
+          addLine(block, t("memory.loading"), "dsht-setting-hint");
+          container.appendChild(block);
+          return;
+        }
+        if (entry.memory === null) {
+          addLine(block, t("memory.unknown"), "dsht-setting-hint");
+          container.appendChild(block);
+          return;
+        }
+        const state = entry.memory.state;
+        if (state === "enabled") {
+          addLine(block, t("memory.enabled.hint"), "dsht-setting-hint");
+          if (typeof entry.memory.version === "string" && entry.memory.version.length > 0) {
+            addLine(block, t("memory.version", { version: entry.memory.version }), "dsht-setting-hint");
+          }
+          addLine(block, t("memory.how.write"), "dsht-setting-hint");
+          addLine(block, t("memory.how.change"), "dsht-setting-hint");
+          addLine(block, t("memory.how.trust"), "dsht-setting-hint");
+          addLine(block, t("memory.how.see"), "dsht-setting-hint");
+          addLine(block, t("memory.how.scope"), "dsht-setting-hint");
+        } else {
+          addLine(block, state === "installed" ? t("memory.installed.hint") : t("memory.missing.hint"), "dsht-setting-hint");
+          if (entry.memory.available === true) {
+            const label = entry.memoryBusy === true ? t("memory.busy") : state === "installed" ? t("memory.enable") : t("memory.install");
+            const button = settingsNode(doc, "button", "dsht-setting-button", label);
+            button.setAttribute("type", "button");
+            if (entry.memoryBusy === true) button.disabled = true;
+            button.addEventListener("click", () => memoryAction(state === "installed" ? "enable" : "install"));
+            const row = settingsNode(doc, "div", "dsht-setting-row");
+            row.setAttribute("style", "display:flex;align-items:center;gap:6px;margin-top:8px");
+            row.appendChild(button);
+            block.appendChild(row);
+          } else if (typeof entry.memory.command === "string" && entry.memory.command.length > 0) {
+            addLine(block, t("memory.manual", { command: entry.memory.command }), "dsht-setting-hint");
+          } else {
+            addLine(block, t("memory.manualMarket"), "dsht-setting-hint");
+          }
+        }
+        if (entry.memoryResult !== null) {
+          addLine(
+            block,
+            entry.memoryResult.ok === true
+              ? entry.memoryResult.restartRequired === true
+                ? t("memory.result.restart")
+                : t("memory.result.live")
+              : t("memory.result.failed", { error: entry.memoryResult.error }),
+            "dsht-setting-hint"
+          );
+        }
+        container.appendChild(block);
+      }
+
+      function loadMemory(current) {
+        fetchAutoMemory().then(
+          (memory) => {
+            if (entry !== current) return;
+            current.memory = memory;
+            render();
+          },
+          () => {
+            if (entry !== current) return;
+            current.memory = null;
+            render();
+          }
+        );
+      }
+
+      function memoryAction(action) {
+        if (entry === null || entry.memoryBusy === true) return;
+        const current = entry;
+        current.memoryBusy = true;
+        current.memoryResult = null;
+        render();
+        postAutoMemory(action).then(
+          (answer) => {
+            if (entry !== current) return;
+            current.memoryBusy = false;
+            const memory = answer !== null && typeof answer === "object" && answer.memory !== null && typeof answer.memory === "object" ? answer.memory : null;
+            current.memory = memory;
+            current.memoryResult = { ok: true, restartRequired: answer?.restartRequired === true };
+            render();
+            if (memory === null) loadMemory(current);
+          },
+          (failure) => {
+            if (entry !== current) return;
+            current.memoryBusy = false;
+            current.memoryResult = { ok: false, error: messageOf(failure) };
+            render();
+          }
+        );
+      }
+
+      /**
+       * General tab: the goal's "did it reach the prompt?" line, right under
+       * dsh-threads' own goal textarea. The textarea (and its save path) stays
+       * upstream's; this line only reports what happened after that save.
+       */
+      function renderGoalStatus(container) {
+        const block = settingsNode(doc, "div", "dsht-setting-block");
+        addLine(block, t("goalStatus.title"), "dsht-setting-title");
+        const count = entry.data !== null && typeof entry.data.threads === "number" ? entry.data.threads : null;
+        const status = entry.goalStatus;
+        if (status === "saving") addLine(block, t("goalStatus.saving"), "dsht-setting-hint");
+        else if (status === "saved") {
+          addLine(block, count === null ? t("goalStatus.savedNoCount") : t("goalStatus.saved", { count }), "dsht-setting-hint");
+        } else if (status === "stale") addLine(block, t("goalStatus.stale"), "dsht-setting-hint");
+        else addLine(block, count === null ? t("goalStatus.readyNoCount") : t("goalStatus.ready", { count }), "dsht-setting-hint");
+        addLine(block, t("goalStatus.where"), "dsht-setting-hint");
+        container.appendChild(block);
+      }
+
+      /** The general tab's "auto-resolve" block: one number, clamped 1..30. */
+      function renderAutoResolve(container) {
+        const block = settingsNode(doc, "div", "dsht-setting-block");
+        addLine(block, t("autoResolve.title"), "dsht-setting-title");
+        addLine(block, t("autoResolve.hint"), "dsht-setting-hint");
+        const settings = entry.data !== null && entry.data.settings !== null && typeof entry.data.settings === "object" ? entry.data.settings : {};
+        const days = typeof settings.autoResolveDays === "number" ? settings.autoResolveDays : 3;
+        const row = settingsNode(doc, "div", "dsht-setting-row");
+        row.setAttribute("style", "display:flex;align-items:center;gap:6px;margin-top:6px");
+        row.appendChild(settingsNode(doc, "span", "dsht-setting-hint", t("autoResolve.daysLabel")));
+        const input = settingsNode(doc, "input", "dsht-setting-input");
+        input.setAttribute("type", "number");
+        input.setAttribute("min", "1");
+        input.setAttribute("max", "30");
+        input.value = String(days);
+        input.setAttribute(
+          "style",
+          "width:64px;height:26px;padding:0 6px;border:1px solid rgba(127,127,127,0.26);border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:12px"
+        );
+        row.appendChild(input);
+        const save = settingsNode(doc, "button", "dsht-setting-button", t("autoResolve.save"));
+        save.setAttribute("type", "button");
+        row.appendChild(save);
+        block.appendChild(row);
+        const status = settingsNode(doc, "div", "dsht-setting-hint");
+        status.setAttribute("style", "margin-top:4px");
+        block.appendChild(status);
+        const clamp = (value) => {
+          const number = typeof value === "number" ? value : Number(value);
+          if (!Number.isFinite(number)) return days;
+          return Math.min(30, Math.max(1, Math.round(number)));
+        };
+        save.addEventListener("click", () => {
+          const raw = Number(input.value);
+          const value = clamp(raw);
+          input.value = String(value);
+          postSettings({ autoResolveDays: value }).then(
+            () => {
+              status.textContent =
+                raw !== value
+                  ? t("autoResolve.clamped", { min: 1, max: 30, value })
+                  : t("autoResolve.saved", { days: value });
+              invalidateBoard();
+            },
+            (failure) => {
+              status.textContent = t("autoResolve.failed", { error: messageOf(failure) });
+            }
+          );
+        });
+        container.appendChild(block);
+      }
+
       function render() {
         if (entry === null) return;
         const node = entry.node;
         node.textContent = "";
-        if (entry.data === null) {
-          const block = settingsNode(doc, "div", "dsht-setting-block");
-          addLine(block, t("conventions.title"), "dsht-setting-title");
-          addLine(block, entry.error === null ? t("inject.loading") : t("inject.failed", { error: entry.error }), "dsht-setting-hint");
-          node.appendChild(block);
+        if (entry.section === "general") {
+          renderGoalStatus(node);
+          renderAutoResolve(node);
           return;
         }
-        renderConventions(node, entry.data);
-        renderUsage(node, entry.data);
+        if (entry.section === "memory") {
+          if (entry.data === null) renderState(node, entry.section, stateMessage());
+          else renderConventions(node, entry.data);
+          // Auto memory is global, not per project: it shows even when the
+          // project could not be resolved.
+          renderMemory(node);
+          return;
+        }
+        if (entry.data === null) {
+          renderState(node, entry.section, stateMessage());
+          return;
+        }
+        if (entry.section === "usage") renderUsage(node, entry.data);
+        else renderEnvironment(node, entry.data);
       }
 
       function load() {
         if (entry === null) return;
         const current = entry;
-        fetchProject(current.folder).then(
+        loadMemory(current);
+        // No project key: the memory block still has its own data to show, and
+        // the conventions block shows the "not linked" note.
+        if (current.noKey) return;
+        const lookup = current.projectId.length > 0 ? { projectId: current.projectId } : { folder: current.folder };
+        fetchProject(lookup).then(
           (json) => {
             if (entry !== current) return;
             current.data = json;
@@ -8653,32 +9388,46 @@ exports.inject = inject;
       }
 
       function tick() {
-        let dialog = null;
-        try {
-          dialog = doc === null ? null : doc.querySelector(".dsht-settings");
-        } catch (error) {
-          dialog = null;
-        }
-        if (dialog === null) {
+        const found = inspect();
+        if (found === null || !SETTINGS_INJECT_SECTIONS.includes(found.section)) {
           teardown();
           return;
         }
-        const found = anchorOf(dialog);
-        if (found === null) {
+        const spot = anchorFor(found);
+        if (spot === null || spot.parent === null || spot.parent === undefined) {
           teardown();
           return;
         }
-        if (entry !== null && entry.block === found.block && entry.node.parentNode === found.block.parentNode) return;
+        const key = found.section + "|" + found.projectId + "|" + found.folder;
+        if (entry !== null && entry.key === key && entry.node.parentNode === spot.parent) return;
         teardown();
         const node = settingsNode(doc, "div", null, undefined);
         node.setAttribute(SETTINGS_SECTIONS_ATTR, "1");
+        node.setAttribute("data-project-hub-section", found.section);
         node.setAttribute("style", "display:flex;flex-direction:column");
         try {
-          found.block.parentNode.insertBefore(node, found.block.nextSibling);
+          if (spot.before !== null) spot.parent.insertBefore(node, spot.before);
+          else spot.parent.appendChild(node);
         } catch (error) {
           return;
         }
-        entry = { node, block: found.block, folder: found.folder, data: null, error: null, timer: null };
+        entry = {
+          node,
+          key,
+          section: found.section,
+          projectId: found.projectId,
+          folder: found.folder,
+          noKey: found.projectId.length === 0 && found.folder.length === 0,
+          data: null,
+          error: null,
+          timer: null,
+          // The general tab's "did the save reach the prompt?" state.
+          goalStatus: "idle",
+          // dsh-auto-memory's state: undefined = loading, null = unreadable.
+          memory: undefined,
+          memoryBusy: false,
+          memoryResult: null
+        };
         render();
         load();
       }
@@ -8714,7 +9463,36 @@ exports.inject = inject;
           };
         },
         /** Test hook: one synchronous pass, no timers. */
-        run: tick
+        run: tick,
+        /**
+         * dsh-threads saved a project (the vendored patch calls this right after
+         * `projects.update`). Rebuild the injected prompt text at once and show
+         * the result under the goal field, so "saved" and "in the prompt" are
+         * one statement instead of two guesses.
+         */
+        afterSave(projectId) {
+          const id = String(projectId ?? "");
+          const rebuild = postRefresh().then(
+            () => {
+              if (entry !== null && (id === "" || entry.projectId === id)) {
+                entry.goalStatus = "saved";
+                render();
+                load();
+              }
+            },
+            () => {
+              if (entry !== null && (id === "" || entry.projectId === id)) {
+                entry.goalStatus = "stale";
+                render();
+              }
+            }
+          );
+          if (entry !== null && entry.section === "general" && (id === "" || entry.projectId === id)) {
+            entry.goalStatus = "saving";
+            render();
+          }
+          return rebuild;
+        }
       };
     }
 
@@ -9044,11 +9822,57 @@ exports.inject = inject;
         warn("the rename focus bridge did not mount", error);
       }
 
+      // The sidebar's project order: one implementation, shared with the board.
+      // dsh-threads asks this bridge when it draws its own "Projects" section, so
+      // the two lists cannot disagree about which project is most recent.
+      try {
+        globalThis.__dshProjectHubOrderProjects = (projects) => sidebarProjectOrder(projects);
+        ctx.effect(
+          () => () => {
+            try {
+              delete globalThis.__dshProjectHubOrderProjects;
+            } catch {
+              // an immutable global is not worth failing over
+            }
+          },
+          "dsh-claude-project-ui: sidebar project order bridge"
+        );
+      } catch (error) {
+        warn("the sidebar order bridge did not mount", error);
+      }
+
+      // Entry E, third half: dsh-threads saved a project (goal, title, icon …).
+      // Rebuild the injected prompt text now and tell the goal line under its own
+      // field that the change is in the prompt — not just on disk.
+      try {
+        globalThis.__dshProjectHubAfterSave = (projectId) => {
+          try {
+            if (settingsInjector !== null) settingsInjector.afterSave(String(projectId ?? ""));
+            else postRefresh().catch(() => {});
+          } catch (error) {
+            warn("the after-save bridge failed", error);
+          }
+        };
+        ctx.effect(
+          () => () => {
+            try {
+              delete globalThis.__dshProjectHubAfterSave;
+            } catch {
+              // an immutable global is not worth failing over
+            }
+          },
+          "dsh-claude-project-ui: after-save bridge"
+        );
+      } catch (error) {
+        warn("the after-save bridge did not mount", error);
+      }
+
       // Entry E, second half: add our two sections to that same native dialog.
       try {
         settingsInjector = createSettingsInjector({
           document: typeof document === "undefined" ? null : document,
-          t: (key, vars) => translate(currentLang(), key, vars)
+          t: (key, vars) => translate(currentLang(), key, vars),
+          openFolder: openFolderDialogFor
         });
         ctx.effect(() => settingsInjector.start(), "dsh-claude-project-ui: project settings injection");
       } catch (error) {
@@ -9151,6 +9975,11 @@ exports.inject = inject;
         waitingRowsOf,
         threadsWaitingBridge,
         createSettingsInjector,
+        sidebarProjectOrder,
+        projectActivityKey,
+        autoResolvePlan,
+        autoResolveDue,
+        threadsConflictView,
         focusSettingsNameInput
       }
     };

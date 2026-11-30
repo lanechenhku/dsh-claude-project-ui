@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { clampAutoResolveDays, normalizeSettings } from "../src/settings.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installForOwner } from "../src/threads-install.js";
@@ -944,17 +946,25 @@ check("board snapshot carries activity, workspaces and the asking session's proj
   // dsh-threads is optional: the snapshot must say whether it is installed, so
   // the panel can tell "not installed" from "installed, no projects yet" without
   // guessing from the storage file.
-  assert.deepEqual(snapshot.json.threads, {
-    installed: true,
-    // The harness registers a fake `dsh-threads` runtime, so the vendored copy is
-    // expected to stand down here — the same decision a real double install gets.
-    owner: "upstream",
-    reason: "runtime-registered",
-    signals: { domain: false, runtime: true, storageFile: true },
-    projects: snapshot.json.projects.length,
-    version: "0.2.0",
-    verified: true
-  });
+  // The harness registers a fake `dsh-threads` runtime: the upstream copy is
+  // reported as enabled (the banner's condition) while our own mount fails in
+  // this test environment (the vendored import needs peers such as zod that a
+  // bare checkout does not install). The snapshot must say exactly that instead
+  // of pretending the two copies can share the domain.
+  const threadsInfo = snapshot.json.threads;
+  assert.equal(threadsInfo.installed, true);
+  assert.equal(threadsInfo.owner, "upstream", "a failed mount with the upstream copy running is upstream's data");
+  assert.equal(threadsInfo.reason, "ERR_MODULE_NOT_FOUND");
+  assert.deepEqual(threadsInfo.signals, { domain: false, runtime: true, storageFile: true });
+  assert.equal(threadsInfo.projects, snapshot.json.projects.length);
+  assert.equal(threadsInfo.version, "0.2.0");
+  assert.equal(threadsInfo.verified, true);
+  // The real-package banner: enabled is true, the conflict flag is not (the
+  // error is an import failure here, not a held storage domain).
+  assert.equal(threadsInfo.upstream.enabled, true);
+  assert.equal(threadsInfo.upstream.reason, "runtime-registered");
+  assert.equal(threadsInfo.conflict, false);
+  assert.equal(threadsInfo.error.code, "ERR_MODULE_NOT_FOUND");
 
   // The install plan still points at a real spec for a non-vendored owner; our
   // own vendored copy downgrades it to "bundled" (no button, no upstream spec).
@@ -1119,7 +1129,7 @@ await acheck("version probe: only the running profile counts, and disagreement i
   assert.deepEqual(readInstalledVersion({ profilesDir: join(tmp, "no-such-profiles") }), { version: null, profile: null });
 });
 
-await acheck("host loads with no dsh-threads at all: no throw, no warning, routes intact", async () => {
+await acheck("host loads with no dsh-threads at all: no throw, routes intact", async () => {
   // A profile that never installed the optional provider: no webServer, no
   // storageDomain, no registry, no agents. Everything must still apply.
   const bareLogs = [];
@@ -1137,8 +1147,12 @@ await acheck("host loads with no dsh-threads at all: no throw, no warning, route
     commands: { register: (definition) => { bareCommands.push(definition); return () => {}; } }
   };
   await apply(bare, { dataDir: join(tmp, "bare-data"), threadsStorage: join(tmp, "no-threads.json") });
+  // We always try to mount our own copy now. In this test host the vendored
+  // import cannot resolve its peer packages (no profile), so the only acceptable
+  // warning is that mount failure — never a throw, never other noise.
   const warnings = bareLogs.filter((line) => line.startsWith("warn "));
-  assert.deepEqual(warnings, [], "a host without dsh-threads logged warnings: " + warnings.join(" | "));
+  assert.equal(warnings.length, 1, "a host without dsh-threads logged: " + warnings.join(" | "));
+  assert.match(warnings[0], /the vendored dsh-threads did not mount/, "unexpected warning: " + warnings[0]);
   // /hub still registers, and its status command answers for a session in no project.
   assert.equal(bareCommands.length, 1, "/hub did not register without dsh-threads");
   const status = await bareCommands[0].handler({ agent: { id: "session-alone" }, rawInput: "status" });
@@ -1318,13 +1332,39 @@ check("settings: showing resolved threads is a host-side filter, not a client on
 // comes from DSH's tokenUsage projection, read through the session-query service
 // so a cold session still reports, and cached on disk so the next visit is fast.
 
-check("goal: the project goal reaches the main conversation and every thread", () => {
+
+check("settings: autoResolveDays is clamped to 1..30, default 3", () => {
+  assert.equal(clampAutoResolveDays(undefined), 3);
+  assert.equal(clampAutoResolveDays("junk"), 3);
+  assert.equal(clampAutoResolveDays(0), 1);
+  assert.equal(clampAutoResolveDays(-5), 1);
+  assert.equal(clampAutoResolveDays(1), 1);
+  assert.equal(clampAutoResolveDays(3), 3);
+  assert.equal(clampAutoResolveDays("7"), 7);
+  assert.equal(clampAutoResolveDays(30), 30);
+  assert.equal(clampAutoResolveDays(31), 30);
+  assert.equal(clampAutoResolveDays(2.6), 3);
+  // The stored shape goes through the same clamp, so a hand-edited file cannot
+  // put the panel outside 1..30 either.
+  assert.equal(normalizeSettings({ autoResolveDays: 0 }).autoResolveDays, 1);
+  assert.equal(normalizeSettings({ autoResolveDays: 99 }).autoResolveDays, 30);
+  assert.equal(normalizeSettings({}).autoResolveDays, 3);
+});
+
+check("goal: upstream injects the main copy; our section fills only the thread half", () => {
   const main = mainAgent.sections.find((section) => section.name === "project-hub/goal");
   const thread = threadAgent.sections.find((section) => section.name === "project-hub/goal");
   assert.ok(main !== undefined && thread !== undefined, "the goal section is not registered on both roles");
-  assert.match(main.text(), /本项目目标/);
-  assert.match(main.text(), /把 V1 发出去/);
+  // dsh-threads' own project section (order 2849) carries the goal to the
+  // dispatcher; ours must stay empty there or the prompt would carry two copies.
+  assert.equal(main.text(), "");
+  assert.match(thread.text(), /本项目目标/);
   assert.match(thread.text(), /把 V1 发出去/);
+  // The upstream half really does the main copy, and only for the dispatcher.
+  const upstream = readFileSync(new URL("../vendor/dsh-threads/dist/index.js", import.meta.url), "utf8");
+  assert.ok(upstream.includes('goal: role === "dispatcher"'), "upstream no longer scopes the goal to the dispatcher");
+  assert.ok(upstream.includes("if (options.goal && project.goal.length > 0)"), "upstream's project prompt lost the goal line");
+  assert.ok(upstream.includes("Goal set by the user for this project"), "upstream's goal heading moved");
 });
 
 check("goal: a new goal reaches the prompts after the refresh route", async () => {
@@ -1349,8 +1389,9 @@ check("goal: a new goal reaches the prompts after the refresh route", async () =
     text = thread.text();
   }
   assert.match(text, /统计遗传学/);
-  for (let attempt = 0; attempt < 60 && !main.text().includes("统计遗传学"); attempt += 1) await sleep(100);
-  assert.match(main.text(), /统计遗传学/);
+  // The main conversation's copy comes from dsh-threads' own section, which the
+  // harness does not mount; ours stays empty there, so no second copy appears.
+  assert.equal(main.text(), "");
 });
 
 /** Every thread of the fixture project, read the same way the host reads it. */
@@ -1548,6 +1589,8 @@ check("project route: one project's own settings data, read-only", async () => {
   assert.ok(Array.isArray(json.conventions));
   assert.equal(json.kb.count, json.conventions.length);
   assert.ok(json.kb.chars >= 0);
+  // The goal status line says how many threads the injected section reaches.
+  assert.equal(json.threads, (await projectThreadIds()).length);
   // Usage is this project's own threads.
   assert.ok(Array.isArray(json.usage.rows));
   assert.equal(json.usage.rows.length, (await projectThreadIds()).length);
@@ -1608,6 +1651,40 @@ await writeFile(
   })
 );
 
+// dsh-auto-memory: the same three profile shapes, one package over. The empty
+// profile above has no dependency on it at all; these two cover "saved but not
+// selected" and "installed and enabled".
+const memoryProfileDisabled = join(tmp, "memory-profile-disabled");
+const memoryProfileEnabled = join(tmp, "memory-profile-enabled");
+await mkdir(join(memoryProfileDisabled, "node_modules", "dsh-auto-memory"), { recursive: true });
+await writeFile(
+  join(memoryProfileDisabled, "package.json"),
+  JSON.stringify({
+    name: "dsh-profile-memory-disabled",
+    private: true,
+    dependencies: { "dsh-claude-project-ui": "link:/tmp/plugin", "dsh-auto-memory": "1.8.0" },
+    dsh: { profile: { bundles: ["dsh-claude-project-ui"] } }
+  })
+);
+await writeFile(
+  join(memoryProfileDisabled, "node_modules", "dsh-auto-memory", "package.json"),
+  JSON.stringify({ name: "dsh-auto-memory", version: "1.8.0" })
+);
+await mkdir(join(memoryProfileEnabled, "node_modules", "dsh-auto-memory"), { recursive: true });
+await writeFile(
+  join(memoryProfileEnabled, "package.json"),
+  JSON.stringify({
+    name: "dsh-profile-memory-enabled",
+    private: true,
+    dependencies: { "dsh-claude-project-ui": "link:/tmp/plugin", "dsh-auto-memory": "1.8.0" },
+    dsh: { profile: { bundles: ["dsh-claude-project-ui", "dsh-auto-memory"] } }
+  })
+);
+await writeFile(
+  join(memoryProfileEnabled, "node_modules", "dsh-auto-memory", "package.json"),
+  JSON.stringify({ name: "dsh-auto-memory", version: "1.8.0" })
+);
+
 /** A fake pluginManager: records calls, answers with a scripted ChangeResult. */
 function fakeManager(answer) {
   const calls = [];
@@ -1639,6 +1716,116 @@ const installSnapshot = async () => {
   await route.handler(fakeRequest({}, {}), res);
   return JSON.parse(res.text);
 };
+
+
+// ---- auto memory: probe three states, never implement memory ----------------
+//
+// The panel does not own a memory system: dsh-auto-memory does. These checks pin
+// the contract that makes the block honest — the state comes from the profile
+// manifest, the click goes through the plugin manager with the real package
+// name, and "enabled" never offers a button again.
+
+const memoryProbe = async () => {
+  const route = routes.get("/project-hub/auto-memory");
+  assert.ok(route, "auto-memory probe route not registered");
+  const res = fakeResponse();
+  await route.handler(fakeRequest({}, {}), res);
+  return { status: res.status, json: JSON.parse(res.text) };
+};
+
+const memoryAct = async (body, headers) => {
+  const route = routes.get("/project-hub/auto-memory/action");
+  assert.ok(route, "auto-memory action route not registered");
+  const res = fakeResponse();
+  await route.handler(fakeRequest(body, headers ?? { "x-project-hub": "1" }), res);
+  return { status: res.status, json: JSON.parse(res.text) };
+};
+
+check("auto memory: the profile manifest decides missing / installed / enabled", async () => {
+  services.pluginManager = fakeManager();
+  // Missing: no dependency at all, and the CLI command names the real package.
+  services.profileContext = { name: "web", dir: installProfileEmpty };
+  const missing = await memoryProbe();
+  assert.equal(missing.status, 200);
+  assert.equal(missing.json.memory.state, "missing");
+  assert.equal(missing.json.memory.bundle, "dsh-auto-memory");
+  assert.equal(missing.json.memory.spec, "dsh-auto-memory");
+  assert.equal(missing.json.memory.available, true);
+  assert.equal(missing.json.memory.command, "dsh plugin --profile web add dsh-auto-memory");
+  // Saved but not selected: one enable click away.
+  services.profileContext = { name: "web", dir: memoryProfileDisabled };
+  const disabled = await memoryProbe();
+  assert.equal(disabled.json.memory.state, "installed");
+  assert.equal(disabled.json.memory.available, true);
+  assert.equal(disabled.json.memory.version, "1.8.0");
+  // Installed and selected: nothing left to do.
+  services.profileContext = { name: "web", dir: memoryProfileEnabled };
+  const enabled = await memoryProbe();
+  assert.equal(enabled.json.memory.state, "enabled");
+  assert.equal(enabled.json.memory.available, false);
+  assert.equal(enabled.json.memory.reason, "already-enabled");
+});
+
+check("auto memory: enable goes through setBundleEnabled, install through installBundle", async () => {
+  const manager = fakeManager();
+  services.pluginManager = manager;
+  services.profileContext = { name: "web", dir: memoryProfileDisabled };
+  const enabled = await memoryAct({ action: "enable" });
+  assert.equal(enabled.status, 200, JSON.stringify(enabled.json));
+  assert.equal(enabled.json.ok, true);
+  assert.equal(enabled.json.action, "enable");
+  assert.deepEqual(manager.calls, [{ method: "setBundleEnabled", name: "dsh-auto-memory", enabled: true }]);
+  // The accepted step is folded into the returned state: the panel stops
+  // offering the same button before the restart.
+  assert.equal(enabled.json.memory.state, "enabled");
+
+  const installing = fakeManager();
+  services.pluginManager = installing;
+  services.profileContext = { name: "web", dir: installProfileEmpty };
+  const installed = await memoryAct({ action: "install" });
+  assert.equal(installed.status, 200, JSON.stringify(installed.json));
+  assert.equal(installed.json.action, "install");
+  assert.deepEqual(installing.calls, [{ method: "installBundle", spec: "dsh-auto-memory", options: {} }]);
+  assert.equal(installed.json.memory.state, "installed");
+});
+
+check("auto memory: a missing manager and a missing header are answers, not throws", async () => {
+  delete services.pluginManager;
+  services.profileContext = { name: "web", dir: installProfileEmpty };
+  const noApi = await memoryAct({ action: "install" });
+  assert.equal(noApi.status, 501);
+  assert.equal(noApi.json.code, "no-api");
+  assert.equal(noApi.json.memory.available, false);
+  services.pluginManager = fakeManager();
+  const noHeader = await memoryAct({ action: "enable" }, {});
+  assert.equal(noHeader.status, 403);
+  assert.equal(noHeader.json.code, "header");
+  // Leave the fixture the way the threads checks below expect it.
+  delete services.pluginManager;
+});
+
+check("threads disable: the button disables the OTHER copy, nothing else", async () => {
+  const manager = fakeManager();
+  services.pluginManager = manager;
+  const route = routes.get("/project-hub/threads-disable");
+  assert.ok(route, "threads disable route not registered");
+  const res = fakeResponse();
+  await route.handler(fakeRequest({}, { "x-project-hub": "1" }), res);
+  assert.equal(res.status, 200, res.text);
+  assert.equal(JSON.parse(res.text).ok, true);
+  assert.deepEqual(manager.calls, [{ method: "setBundleEnabled", name: "@kyf-eng/dsh-threads", enabled: false }]);
+  // Same non-simple-request guard as every write route.
+  const denied = fakeResponse();
+  await route.handler(fakeRequest({}, {}), denied);
+  assert.equal(denied.status, 403);
+  assert.equal(JSON.parse(denied.text).code, "header");
+  // No plugin manager: an answer the panel can show, not a throw.
+  delete services.pluginManager;
+  const noApi = fakeResponse();
+  await route.handler(fakeRequest({}, { "x-project-hub": "1" }), noApi);
+  assert.equal(noApi.status, 501);
+  assert.equal(JSON.parse(noApi.text).code, "no-api");
+});
 
 check("threads install: no plugin manager is a state, not an error", async () => {
   // A profile the host knows, but no pluginManager: the panel gets the pinned

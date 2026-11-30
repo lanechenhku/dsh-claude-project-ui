@@ -81,8 +81,13 @@ export function boardView(project, threads, board, options = {}) {
     all,
     hidden: threads.length - visible.length,
     threads: visible.map((thread) => ({
+      // The panel needs the id to act on the thread (auto-resolve, reopen) and
+      // the timestamps to decide "idle long enough"; the prompt text ignores them.
+      id: thread.id,
       n: thread.n,
       title: thread.title,
+      at: typeof thread.updatedAt === "string" ? thread.updatedAt : null,
+      reportStatus: typeof thread.lastReport?.status === "string" ? thread.lastReport.status : null,
       // Label for prompt text, code for the panel: the panel must not be stuck
       // showing Chinese rows in an English UI.
       state: threadState(thread),

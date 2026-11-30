@@ -123,6 +123,123 @@ export const PATCHES = [
     '\t\telse if (id === "settings") actions.openSettings(project);',
     '\t\telse if (id === "rename") {\n\t\t\tactions.openSettings(project);\n\t\t\tif (typeof globalThis !== "undefined" && typeof globalThis.__dshProjectHubFocusName === "function") globalThis.__dshProjectHubFocusName();\n\t\t}\n\t\telse if (id === "settings") actions.openSettings(project);'
   ],
+  [
+    "the project settings get an Environment label in Chinese",
+    '\t"settings.memory": "记忆",',
+    '\t"settings.memory": "记忆",\n\t"settings.environment": "环境",'
+  ],
+  [
+    "the project settings get an Environment label in English",
+    '\t"settings.memory": "Memory",',
+    '\t"settings.memory": "Memory",\n\t"settings.environment": "Environment",'
+  ],
+  [
+    "an Environment entry sits between Memory and Usage in the nav",
+    '\t{\n\t\tid: "usage",\n\t\tlabel: "settings.usage",',
+    [
+      '\t{',
+      '\t\tid: "environment",',
+      '\t\tlabel: "settings.environment",',
+      '\t\ticon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ProjectIcon, {',
+      '\t\t\tid: "folder",',
+      '\t\t\tsize: 16',
+      '\t\t})',
+      '\t},',
+      '\t{',
+      '\t\tid: "usage",',
+      '\t\tlabel: "settings.usage",'
+    ].join("\n")
+  ],
+  [
+    "the folder block leaves the General tab",
+    [
+      '\t\t\t\t\t\t/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {',
+      '\t\t\t\t\t\t\tclassName: "dsht-setting-block",',
+      '\t\t\t\t\t\t\tchildren: [',
+      '\t\t\t\t\t\t\t\t/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {',
+      '\t\t\t\t\t\t\t\t\tclassName: "dsht-setting-title",',
+      '\t\t\t\t\t\t\t\t\tchildren: t("settings.folder")',
+      '\t\t\t\t\t\t\t\t}),',
+      '\t\t\t\t\t\t\t\t/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {',
+      '\t\t\t\t\t\t\t\t\tclassName: "dsht-setting-hint",',
+      '\t\t\t\t\t\t\t\t\tchildren: t("settings.folderHint")',
+      '\t\t\t\t\t\t\t\t}),',
+      '\t\t\t\t\t\t\t\t/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {',
+      '\t\t\t\t\t\t\t\t\tclassName: "dsht-setting-path dsht-mono",',
+      '\t\t\t\t\t\t\t\t\ttitle: project.folder,',
+      '\t\t\t\t\t\t\t\t\tchildren: project.folder',
+      '\t\t\t\t\t\t\t\t})',
+      '\t\t\t\t\t\t\t]',
+      '\t\t\t\t\t\t})',
+      '\t\t\t\t\t] }) : section === "usage" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(UsageSection, {'
+    ].join("\n"),
+    '\t\t\t\t\t] }) : section === "usage" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(UsageSection, {'
+  ],
+  [
+    "the Environment tab renders the folder block",
+    '\t\t\t\t\t] }) : section === "usage" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(UsageSection, {',
+    [
+      '\t\t\t\t\t] }) : section === "environment" ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {',
+      '\t\t\t\t\t\tclassName: "dsht-setting-block",',
+      '\t\t\t\t\t\tchildren: [',
+      '\t\t\t\t\t\t\t/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {',
+      '\t\t\t\t\t\t\t\tclassName: "dsht-setting-title",',
+      '\t\t\t\t\t\t\t\tchildren: t("settings.folder")',
+      '\t\t\t\t\t\t\t}),',
+      '\t\t\t\t\t\t\t/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {',
+      '\t\t\t\t\t\t\t\tclassName: "dsht-setting-hint",',
+      '\t\t\t\t\t\t\t\tchildren: t("settings.folderHint")',
+      '\t\t\t\t\t\t\t}),',
+      '\t\t\t\t\t\t\t/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {',
+      '\t\t\t\t\t\t\t\tclassName: "dsht-setting-path dsht-mono",',
+      '\t\t\t\t\t\t\t\ttitle: project.folder,',
+      '\t\t\t\t\t\t\t\tchildren: project.folder',
+      '\t\t\t\t\t\t\t})',
+      '\t\t\t\t\t\t]',
+      '\t\t\t\t\t}) : section === "usage" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(UsageSection, {'
+    ].join("\n")
+  ],
+  [
+    "the settings dialog carries the project id (injection hook)",
+    '\t\t\tclassName: "dsht-settings-layout",',
+    '\t\t\tclassName: "dsht-settings-layout",\n\t\t\t"data-dsht-project": project.id,'
+  ],
+  [
+    "the settings body carries the active section (injection hook)",
+    '\t\t\t\t\tclassName: "dsht-settings-body",',
+    '\t\t\t\t\tclassName: "dsht-settings-body",\n\t\t\t\t\t"data-dsht-section": section,'
+  ],
+  [
+    "a project-settings save rebuilds the injected prompt text immediately (goal wiring)",
+    [
+      '\t\t\tawait callHost("projects.update", {',
+      '\t\t\t\tid: project.id,',
+      '\t\t\t\t...patch',
+      '\t\t\t});',
+      '\t\t\tawait refreshProjects();',
+      '\t\t\treturn true;'
+    ].join("\n"),
+    [
+      '\t\t\tawait callHost("projects.update", {',
+      '\t\t\t\tid: project.id,',
+      '\t\t\t\t...patch',
+      '\t\t\t});',
+      '\t\t\tawait refreshProjects();',
+      '\t\t\t// The host bundle injects the goal into every prompt: rebuild that text',
+      '\t\t\t// now instead of waiting for its sweep. (patched by dsh-claude-project-ui)',
+      '\t\t\tif (typeof globalThis !== "undefined" && typeof globalThis.__dshProjectHubAfterSave === "function") globalThis.__dshProjectHubAfterSave(project.id);',
+      '\t\t\treturn true;'
+    ].join("\n")
+  ],
+  [
+    "the sidebar's project list: pinned keep the host order, the rest go newest-activity first with a stable title tie-break",
+    '\treturn projects.filter((project) => !project.archived).sort((a, b) => a.pinned !== b.pinned ? a.pinned ? -1 : 1 : b.lastActivity.localeCompare(a.lastActivity));',
+    [
+      '\tconst bridge = typeof globalThis !== "undefined" ? globalThis.__dshProjectHubOrderProjects : void 0;',
+      '\tif (typeof bridge === "function") return bridge(projects);',
+      '\treturn projects.filter((project) => !project.archived).sort((a, b) => a.pinned !== b.pinned ? a.pinned ? -1 : 1 : b.lastActivity.localeCompare(a.lastActivity));'
+    ].join("\n")
+  ],
 ];
 
 /** Apply {@link PATCHES}; throws when an anchor moved. */

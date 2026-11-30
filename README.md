@@ -10,7 +10,8 @@
 
 > **0.5.1 起，讨论串能力已经内含**（vendored `@kyf-eng/dsh-threads` 0.2.0，MIT）：装这一个包就有完整的
 > 项目 / 讨论串 / 任务，**不用再装第二个包**。如果你自己也装了并**启用**了上游 `@kyf-eng/dsh-threads`，
-> 本插件会让路（不重复注册、不抢存储域），两包并存也不会打架——见 [兼容性](#兼容性)。
+> 本插件照常挂载并渲染我们的界面，同时在看板顶部提示「两个会冲突」并给一个**停用它**的按钮（要你点，不会自动停）——
+> 见 [兼容性](#兼容性)。
 
 ## 致谢 / Credits
 
@@ -23,7 +24,7 @@
 **从 0.5.1 起，本包内含它的代码**（真实的重分发，不是「在其之上」的客套）：`vendored at 469f32c`
 （fork tag `v0.2.0-baseline` = npm `0.2.0`，逐个文件 sha256 核对），MIT，`Copyright (c) 2026 fky`。
 许可原文逐字节保存在 [`vendor/dsh-threads/LICENSE`](vendor/dsh-threads/LICENSE)，来源、逐字节哈希与
-**我们对它做的全部改动**（8 处内联补丁 + 2 条侧栏样式修复）清单在 [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md)，
+**我们对它做的全部改动**（12 处内联补丁 + 2 条侧栏样式修复）清单在 [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md)，
 完整的第三方声明在 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 
 为什么是「合并进我们唯一的 client bundle」而不是「直接作为第二个插件装进来」：DSH 一个包只能有一个
@@ -176,9 +177,18 @@ client 入口（`exports["./client"]`），所以上游的浏览器半边只能�
   所以模型工具加的也会出现在这里；保存后主对话和每个讨论串的注入立刻刷新。
   看板里也有一条同一入口的轻量行——**主入口在项目看板，不在设置**：没有约定时是「还没有项目约定 — 写一条…」，
   已有约定时是「项目约定 · N 条 — 点开编辑」；两处点开的是同一个编辑器，不是二选一。
-- 项目行右上「⋮」→「设置」打开的是 **dsh-threads 原装的项目设置**（上游那三节照旧）；我们在「通用 → 文件夹」块之后
-  **追加两节**：项目约定、使用情况（用原装的节标题/说明/间距类名，视觉与其它节一致）。⋮ 菜单里新增的「重命名」
-  （带单色铅笔图标）打开同一个原装面板，并把光标放进它自己的名称输入框。目标、文件夹、项目说明仍是上游原装控件。
+- 项目行右上「⋮」→「设置」打开的是 **dsh-threads 原装的项目设置**；现在它的页签是
+  **通用 / 记忆 / 环境 / 使用情况**（「环境」是我们补的，主文件夹与辅助目录从「通用」移了过去）。
+  我们把三块内容分别注入到对应页签：「项目约定」→ 记忆（dsh-threads 的项目指令之后）、「使用情况」→ 使用情况页尾、
+  「辅助目录」→ 环境（文件夹块之后），都用原装的节标题/说明/间距类名。⋮ 菜单里新增的「重命名」（带单色铅笔图标）
+  打开同一个原装面板，并把光标放进它自己的名称输入框。目标、项目说明仍是上游原装控件。
+  侧栏「项目」列表的排序：置顶在上（保持原顺序），其余按最近活跃倒序（讨论串与项目 `updatedAt` 取最大），并列按标题兜底。
+  「设置 → 通用」里还有**自动已解决**：空闲超过 N 天（默认 3，可改 1–30）且最后一次回报是完成的线程会自动移入已解决，
+  行上标「自动」；有新消息时自动退回空闲（不需要再点一次）。
+  「通用」里的「你想做些什么」下面还有一行**目标生效状态**：保存后立刻重建注入文本，并如实写明分工——主对话的目标由
+  dsh-threads 自己注入，讨论串那 N 个由本插件补，两边读同一个 `goal` 字段。
+  「记忆」页签里还有一块**自动记忆**：装没装 `dsh-auto-memory`、装没装都看得出来；没装就一个「安装」、
+  装了没启用就一个「启用」（都走 DSH 的插件通道），已启用则写清怎么和它互动——我们只做入口，不实现记忆。
 - **当前项目卡里一排项目入口**（都在看板里，不用进设置）：
   - **项目目标**：一个多行「你想做些什么？」字段，保存后写进 dsh-threads 的项目记录（就是 `context_brief` 里「目标：」那份，
     不另存），并注入主对话与每个讨论串；⌘/Ctrl+Enter 也能保存。
@@ -333,36 +343,43 @@ hover 背景 `rgba(127,127,127,0.06)`、**不用大阴影**、字号 12/13、路
 **默认（绝大多数人）：只装本插件就完整。** 本包内含 `@kyf-eng/dsh-threads` 0.2.0（vendored，MIT），
 讨论串、项目、任务、侧栏讨论串列表全都在。
 
-**第二档（自己装了并启用上游）：本包让路。** 如果 profile 的 `package.json` 里 `@kyf-eng/dsh-threads`
-被列进了 `dsh.profile.bundles`，说明 DSH 会加载它，那么本包**不挂载**内置那份——宿主半边不 import、
-浏览器半边不注册。原因不是客气：同一个 `dsh_threads` 存储域不允许两个注册者
-（第二个 `open` 直接 `DomainError('already-open')`），同一套槽位也不允许两份 UI。
+**第二档（自己装了并启用上游）：两个都挂，我们的界面照常出现，并在看板顶部提示你停用另一个。**
+如果 profile 的 `package.json` 把 `@kyf-eng/dsh-threads` 列进了 `dsh.profile.bundles`，DSH 会加载它；
+本插件**不再让路**，照样挂载自己那份、照常渲染我们看板。两个同时挂会抢同一个 `dsh_threads` 存储域
+（第二个 `open` 直接 `DomainError('already-open')`），所以看板顶部会出现一条醒目提示：
+「检测到官方 dsh-threads 也在运行，两个会冲突。停用它」，按钮走 DSH 的
+`pluginManager.setBundleEnabled('@kyf-eng/dsh-threads', false)`，成功后显示「已停用，重启 DSH 生效」。
+**我们不会自动停用别人的插件**——必须由你点。
 
 | 档 | 谁提供讨论串 | 数据文件 | 为什么这样 |
 |---|---|---|---|
 | 只装本插件 | 本包内置的那份（0.2.0） | `~/.dsh/storages/dsh_threads.json` | DSH 一个包只能有一个 client 入口，所以内置那份合并进本包唯一的 bundle |
-| 本插件 + 启用上游 | 你的上游包，本包让路 | **同一个文件、同一套格式** | 双注册会硬报错；同一个域只许一个主人 |
+| 本插件 + 启用上游 | 两个都挂，看板提示停用上游 | **同一个文件、同一套格式** | 同一个域只许一个主人；点一下停用即只剩这份 |
 | 本插件 + 上游装了但没启用 | 本包内置的那份 | 同上 | `dependencies` 里有、`bundles` 里没有 = 没启用，内置那份接管 |
 
-**宿主怎么判定「该让路」**（`src/threads-vendor.js` 的 `vendorDecision()`，纯函数、有测试）：
+**宿主怎么判定**（`src/threads-vendor.js` 的 `vendorDecision()`，纯函数、有测试）——四个分支都**照常挂载**，
+区别只在是否把「上游已启用」报给面板：
 
-1. profile 清单里 `@kyf-eng/dsh-threads` 在 `dsh.profile.bundles` 里 → 让路（`profile-bundled`）；
-2. `storageDomain.get("dsh_threads")` 已经有句柄 → 让路（`domain-open`，覆盖手写配置插的 Loader 行）；
-3. Cordis 注册表里已有 `dsh-threads` 运行时 → 让路（`runtime-registered`）；
-4. **清单读不到 / 说不清 → 也让路**（`profile-unknown`）。宁可少一块讨论串，也不能双注册崩掉；
-   这时看板面板会说明「讨论串由你已启用的上游包提供」，不会假装没有。
+1. `@kyf-eng/dsh-threads` 在 `dsh.profile.bundles` 里 → 挂载 + `upstream.enabled`（`profile-bundled`）；
+2. `storageDomain.get("dsh_threads")` 已经有句柄 → 挂载 + `upstream.enabled`（`domain-open`）；
+3. Cordis 注册表里已有 `dsh-threads` 运行时 → 挂载 + `upstream.enabled`（`runtime-registered`）；
+4. 清单读不到 / 说不清 → 挂载（`profile-unknown`），不会有上游提示。
+
+**真冲突长什么样**：两个都挂时第二个 `open` 抛 `already-open`。宿主捕获它（日志里一行可读原因），
+面板**照常渲染骨架**，数据区显示「线程数据被另一个 dsh-threads 占用」+ 同一个「停用它」按钮——
+不白屏，也不静默吞掉。
 
 **浏览器半边怎么跟着走**：client bundle 里两套代码都在，所以它先读本插件自己的
-`GET /project-hub/runtime`（`threads.owner` 是 `vendored` / `upstream` / `unknown`）。只有
-`vendored` 才挂载内置那份；读不到或超时（2.5s）一律不挂——面板照常，讨论串那半留给真正的主人。
+`GET /project-hub/runtime`（`threads.owner` 是 `vendored` / `upstream` / `unknown`）。我们自带的讨论串 UI
+只在宿主确认 `vendored` 时挂载（避免和上游双注册槽位）；看板本身始终是我们的。
 
 **数据兼容**：内置那份与上游写同一个 `dsh_threads` 存储域、同一个文件、同一套表
 （`threads` / `projects` / `mains` / `proposals`），所以两档之间切换不丢数据。隔离环境实测：
 把真实的 388KB `dsh_threads.json` 拷进一个干净 profile，只装本包 → 看板读出 28 个项目、8 个有讨论串；
 再装上并启用上游重启 → 同一份数据、同样 28 个项目。
 
-**已知限制**：如果你的上游包在 `bundles` 里但 Loader 行被 `disabled: true` 了，本包仍按「让路」处理
-（读不到行级禁用状态），于是两侧都不提供讨论串。处理办法：重新启用那一行，或把它从 `bundles` 里移除。
+**已知限制**：如果你的上游包在 `bundles` 里但 Loader 行被 `disabled: true` 了，本包会把「清单里选了上游」
+当成已启用，于是在看板顶部提示你停用它。处理办法：点停用，或把那行/那项从 profile 里移除。
 
 
 ### 和 dsh-threads 的分工
@@ -399,9 +416,9 @@ commit `469f32c`（npm 0.2.0 发布包里的 5 个文件与它逐字节一致，
   或在 profile 的 `package.json` 里写 `"@kyf-eng/dsh-threads": "github:lanechenhku/dsh-threads#v0.2.0-baseline"`。
   包名不变，换的只是安装来源。
 - **一键装上游：兜底，不是常规路径**。0.5.1 起讨论串能力已内含，所以这个入口**默认不出现**；
-  只有一种异常态会露出来——profile 清单里选了上游（于是本插件让路），但上游的 Loader 行实际没加载
-  （比如行被禁用、装坏了、或改了 `bundles` 没重启）。这时侧栏「项目看板」会显示「讨论串由你已启用的
-  上游包提供，但它没有加载」，并给一个按钮：点两次（第二次是确认写入本机 profile）装好钉版并启用——
+  只有一种异常态会露出来——一个 provider 都没有（既没有我们这份，上游也没真正加载，比如行被禁用、装坏了、
+  或改了 `bundles` 没重启）。这时侧栏「项目看板」会显示「讨论串由你已启用的上游包提供，但它没有加载」，
+  并给一个按钮：点两次（第二次是确认写入本机 profile）装好钉版并启用——
   DSH 自己跑 pnpm、写 `dsh.profile.bundles`、失败自动回滚。已经装过任何版本时按钮不出现（直接跳过）；
   只差「启用」时按钮变成「包已经在了，一键启用」。原理与证据见
   [`docs/two-installs-problem.md`](docs/two-installs-problem.md)。
@@ -574,7 +591,7 @@ dsh plugin --profile web add dsh-claude-project-ui
 
 ```sh
 npm test              # 宿主检查 + 浏览器半边检查 + 内嵌核对（test/harness.mjs, test/client-checks.mjs, test/vendor-checks.mjs）
-npm run sync-client   # 按 vendor/dsh-threads/dist/client.js 重新生成内联段（含 8 处补丁）
+npm run sync-client   # 按 vendor/dsh-threads/dist/client.js 重新生成内联段（含 12 处补丁）
 npm run check-client  # 只检查内联段是否过期（不写文件；prepublishOnly 会跑）
 node test/spec-check.mjs  # 工具定义 vs 宿主 DSL
 ```
@@ -611,8 +628,8 @@ Bilingual panel; settings live in the panel.
 
 > **Since 0.5.1 the thread capability is built in** (vendored `@kyf-eng/dsh-threads` 0.2.0, MIT): one
 > package gives you the full project / thread / task experience, **no second install required**. If you also
-> installed and enabled upstream `@kyf-eng/dsh-threads`, this plugin steps aside (no duplicate registration,
-> no fighting over the storage domain) — see [Compatibility](#compatibility).
+> installed and enabled upstream `@kyf-eng/dsh-threads`, this plugin still mounts and renders ours, and the
+> board offers a one-click "Disable it" (never automatic) — see [Compatibility](#compatibility).
 
 ## Credits
 
@@ -797,11 +814,15 @@ one flat list of projects:
   main conversation and every thread right away. The board is the primary entry, not the settings: with no
   convention it shows "No project conventions yet — write one…", with some it shows "Project conventions · N —
   open to edit". Both doors open the same editor — redundant on purpose, never either/or.
-- A project row's ⋮ → **Settings** opens **dsh-threads' own settings dialog** (its three sections stay exactly as upstream
-  designed them); this plugin **appends two sections** after the General → folder block: Project conventions and Usage,
-  rendered with the dialog's own block/title/hint classes so they match the native ones. The menu's new Rename item (with a
-  monochrome pencil icon) opens that same dialog and puts the caret in its own name field. Goal, folders and instructions
-  remain upstream's controls.
+- A project row's ⋮ → **Settings** opens **dsh-threads' own settings dialog**; its tabs are now
+  **General / Memory / Environment / Usage** (Environment is ours: the main folder and the auxiliary folders moved there
+  from General). This plugin injects three blocks into the matching tabs: Project conventions → Memory (after
+  dsh-threads' own instructions block), Usage → the end of the Usage tab, Auxiliary folders → Environment (after the
+  folder block). All three are rendered with the dialog's own block/title/hint classes. The menu's new Rename item (with a
+  monochrome pencil icon) opens that same dialog and puts the caret in its own name field. Goal and instructions remain
+  upstream's controls. The Memory tab also carries an **Auto memory** block: whether `dsh-auto-memory` is missing,
+  installed-but-disabled, or enabled; the first two get one button (through DSH's plugin manager), the third gets the
+  interaction guide. This plugin is the entry point, never a second memory system.
 - **One row of project entries in the current-project card** (all in the board, no trip to settings):
   - **Project goal**: the multi-line "What are you trying to do?" field. Saving writes dsh-threads' own project record
     (the same `goal` field `context_brief` prints as "目标：", never a copy) and injects it into the main conversation
@@ -980,33 +1001,35 @@ exactly the same keys, no empty copy, and no key that nothing shows):
 **Default (almost everyone): this package alone is complete.** It contains `@kyf-eng/dsh-threads` 0.2.0
 (vendored, MIT) — threads, projects, tasks and the sidebar thread list are all here.
 
-**Second tier (you installed and enabled upstream): this plugin steps aside.** When the profile's
-`package.json` lists `@kyf-eng/dsh-threads` in `dsh.profile.bundles`, DSH loads it, so this plugin mounts
-neither half of the built-in copy — the host half is not imported and the browser half is not registered.
-That is not politeness: a `dsh_threads` storage domain allows one owner (the second `open` fails with
-`DomainError('already-open')`), and the same slots must not be registered twice.
+**Second tier (you installed and enabled upstream): both run, our UI stays, and the board offers to
+disable the other copy.** When the profile's `package.json` lists `@kyf-eng/dsh-threads` in
+`dsh.profile.bundles`, DSH loads it; this plugin **no longer steps aside** — it still mounts its own copy and
+still renders our board. Two owners cannot share the `dsh_threads` storage domain (the second `open` fails
+with `DomainError('already-open')`), so the top of the board shows a warning: "The official dsh-threads is
+running too, and the two conflict. Disable it", with a button that calls
+`pluginManager.setBundleEnabled('@kyf-eng/dsh-threads', false)` and then says "Disabled; restart DSH to
+apply". **We never disable another plugin automatically** — you must click.
 
-| Tier | Who provides threads | Data file | Why |
+| Tier | Who provides threads | Data file | Note |
 |---|---|---|---|
 | Only this package | the built-in copy (0.2.0) | `~/.dsh/storages/dsh_threads.json` | a DSH package serves one client entry, so the built-in half is merged into our bundle |
-| This package + upstream enabled | your upstream package, ours steps aside | **the same file, the same format** | double registration is a hard error; one domain, one owner |
+| This package + upstream enabled | both mount; the board offers to disable upstream | **the same file, the same format** | one domain, one owner; one click leaves ours |
 | This package + upstream installed but not enabled | the built-in copy | same | saved in `dependencies` but absent from `bundles` = not loaded, so ours takes over |
 
-**How the host decides to step aside** (`vendorDecision()` in `src/threads-vendor.js`, a pure function with
-tests):
+**How the host decides** (`vendorDecision()` in `src/threads-vendor.js`, a pure function with tests) —
+**all four branches mount our copy**; they only differ in whether "upstream is enabled" is reported:
 
-1. `@kyf-eng/dsh-threads` is listed in `dsh.profile.bundles` → yield (`profile-bundled`);
-2. `storageDomain.get("dsh_threads")` already has a handle → yield (`domain-open`, catches a hand-written
-   loader row);
-3. a `dsh-threads` runtime is already in the Cordis registry → yield (`runtime-registered`);
-4. **the manifest is unreadable / unclear → yield too** (`profile-unknown`). Losing the thread half is a
-   smaller failure than crashing on double registration; the panel then says the threads come from your
-   enabled upstream package instead of pretending there are none.
+1. listed in `dsh.profile.bundles` → mount + `upstream.enabled` (`profile-bundled`);
+2. `storageDomain.get("dsh_threads")` already has a handle → mount + `upstream.enabled` (`domain-open`);
+3. a `dsh-threads` runtime is in the Cordis registry → mount + `upstream.enabled` (`runtime-registered`);
+4. the manifest is unreadable / unclear → mount (`profile-unknown`), no upstream signal.
 
-**How the browser half follows**: both programs are in one bundle, so it first reads this plugin's own
-`GET /project-hub/runtime` (`threads.owner` is `vendored` / `upstream` / `unknown`). Only `vendored` mounts
-the built-in half; anything else — including a 2.5s timeout — leaves it out. The board keeps working either
-way.
+**What a real conflict looks like**: the second `open` throws `already-open`. The host catches it (one
+readable line in the log), the panel **still renders the shell**, and the data area shows "The thread data is
+held by another dsh-threads" with the same "Disable it" button — no blank page, no swallowed error.
+
+**The browser half**: our bundled thread UI only mounts when the host confirms `owner=vendored` (registering
+the same slots twice is the one thing to avoid); the board itself is always ours.
 
 **Data compatibility**: both tiers write the same `dsh_threads` domain in the same file with the same tables
 (`threads` / `projects` / `mains` / `proposals`), so switching tiers loses nothing. Verified in an isolated
@@ -1014,8 +1037,8 @@ profile: a copy of the real 388 KB `dsh_threads.json` with only this package ins
 with threads; installing and enabling upstream on top gave the same 28 projects from the same file.
 
 **Known limitation**: if your upstream package is in `bundles` but its loader row is `disabled: true`, this
-plugin still yields (it cannot read the row-level disable flag), so neither side provides threads. Fix:
-re-enable the row, or remove the package from `bundles`.
+plugin treats the manifest as "upstream enabled" and shows the disable banner. Fix: click disable, or remove
+the package entry/row from the profile.
 
 ### What each plugin owns
 
@@ -1053,11 +1076,11 @@ release commit `469f32c` (the five files npm 0.2.0 publishes match it byte for b
   or in the profile's `package.json`: `"@kyf-eng/dsh-threads": "github:lanechenhku/dsh-threads#v0.2.0-baseline"`.
   The package name stays the same; only the install source changes.
 - **One-click install of upstream: a fallback, not the normal path.** Since 0.5.1 the thread capability is
-  built in, so this entry point does **not** appear by default. It shows up in exactly one abnormal state: the
-  profile manifest selects upstream (so this plugin yields) but upstream's loader row is not actually loaded
-  (row disabled, broken install, or `bundles` edited without a restart). The project board then says the
-  threads come from your enabled upstream package, which is not loading, and offers a button: click twice (the
-  second click confirms writing into this machine's profile) and the pinned build is installed and enabled —
+  built in, so this entry point does **not** appear by default. It shows up in exactly one abnormal state:
+  no provider at all (neither our copy nor a working upstream — row disabled, broken install, or `bundles`
+  edited without a restart). The project board then says the threads come from your enabled upstream package,
+  which is not loading, and offers a button: click twice (the second click confirms writing into this machine's
+  profile) and the pinned build is installed and enabled —
   DSH runs pnpm, appends `dsh.profile.bundles`, rolls back on failure. If any version is already installed the
   button is not offered; when only "enable" is missing it reads "The package is here — enable it". See
   [`docs/two-installs-problem.md`](docs/two-installs-problem.md) for the evidence.
@@ -1245,7 +1268,7 @@ There is **no compile step**: `exports` points straight at `src/`, and the brows
 
 ```sh
 npm test              # host checks + browser-half checks + vendored integrity
-npm run sync-client   # regenerate the inlined block from vendor/dsh-threads/dist/client.js (+ the 8 patches)
+npm run sync-client   # regenerate the inlined block from vendor/dsh-threads/dist/client.js (+ the 12 patches)
 npm run check-client  # check whether the block is stale (writes nothing; prepublishOnly runs it)
 node test/spec-check.mjs  # tool definitions vs the host DSL
 ```

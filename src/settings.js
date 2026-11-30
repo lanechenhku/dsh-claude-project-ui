@@ -25,8 +25,25 @@ export const SETTINGS_DEFAULTS = {
   /** Other projects' cards start expanded. */
   otherCardsExpanded: false,
   /** "activity" (newest first) or "title". */
-  sort: "activity"
+  sort: "activity",
+  /**
+   * Auto-resolve: a thread whose last activity is at least this many days old
+   * and whose last report was `done` is moved to the resolved group. Clamped to
+   * 1..30 on every read and write; 3 is the default.
+   */
+  autoResolveDays: 3
 };
+
+/** The bounds of the auto-resolve window, in days. */
+export const AUTO_RESOLVE_MIN_DAYS = 1;
+export const AUTO_RESOLVE_MAX_DAYS = 30;
+
+/** Integer, clamped: an out-of-range or junk value becomes the nearest bound. */
+export function clampAutoResolveDays(value, fallback = SETTINGS_DEFAULTS.autoResolveDays) {
+  const number = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(AUTO_RESOLVE_MAX_DAYS, Math.max(AUTO_RESOLVE_MIN_DAYS, Math.round(number)));
+}
 
 const LANGUAGES = new Set(["auto", "zh", "en"]);
 const SORTS = new Set(["activity", "title"]);
@@ -68,7 +85,8 @@ export function normalizeSettings(raw, defaults) {
     showResolvedThreads: bool(value.showResolvedThreads, base.showResolvedThreads),
     autoConvergeReports: bool(value.autoConvergeReports, base.autoConvergeReports),
     otherCardsExpanded: bool(value.otherCardsExpanded, base.otherCardsExpanded),
-    sort: pick(value.sort, SORTS, base.sort)
+    sort: pick(value.sort, SORTS, base.sort),
+    autoResolveDays: clampAutoResolveDays(value.autoResolveDays, base.autoResolveDays)
   };
 }
 

@@ -224,21 +224,19 @@ function probeInstalledVersion(root) {
  * @returns `{ dependency, bundled, version }` — `dependency` is the saved spec
  *   string or null, which is the "already installed, skip" test.
  */
-export function profileInstallState(profileDir) {
+export function profileInstallState(profileDir, bundle = THREADS_BUNDLE) {
   const empty = { dependency: null, bundled: false, version: null };
   if (typeof profileDir !== "string" || profileDir.length === 0) return empty;
+  const name = typeof bundle === "string" && bundle.length > 0 ? bundle : THREADS_BUNDLE;
   const manifest = readJson(join(profileDir, "package.json"));
   if (manifest === null || typeof manifest !== "object") return empty;
   const dependencies = manifest.dependencies;
-  const saved =
-    dependencies !== null && typeof dependencies === "object" && typeof dependencies[THREADS_BUNDLE] === "string"
-      ? dependencies[THREADS_BUNDLE]
-      : null;
+  const saved = dependencies !== null && typeof dependencies === "object" && typeof dependencies[name] === "string" ? dependencies[name] : null;
   const bundles = manifest?.dsh?.profile?.bundles;
-  const installed = readJson(join(profileDir, "node_modules", ...THREADS_BUNDLE.split("/"), "package.json"));
+  const installed = readJson(join(profileDir, "node_modules", ...name.split("/"), "package.json"));
   return {
     dependency: saved !== null && saved.length > 0 ? saved : null,
-    bundled: Array.isArray(bundles) && bundles.includes(THREADS_BUNDLE),
+    bundled: Array.isArray(bundles) && bundles.includes(name),
     version: installed !== null && typeof installed.version === "string" && installed.version.length > 0 ? installed.version : null
   };
 }

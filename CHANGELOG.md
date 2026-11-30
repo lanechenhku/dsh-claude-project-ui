@@ -119,6 +119,47 @@
 - 宿主侧新增 `POST /project-hub/refresh`（header 门禁，只重建提示文本）；board 快照新增 `usage` / `goal` / `icon` /
   `archived`；`ProjectRegistry` 读 `icon`。会话查询服务用运行时 `ctx.inject(["sessionQuery"], …)` 申请，不进 `inject`
   列表——没有它的宿主照样能加载本插件。
+- **设置对话框多了「环境 / Environment」页签**：对齐 Claude 的 通用/记忆/环境/使用情况/高级（vendor 补丁 #9：中英文案 +
+  `SECTIONS` 里插在「记忆」与「使用情况」之间，图标复用单色 `ProjectIcon folder`），主文件夹路径块（含「更多文件夹…」
+  按钮）从「通用」移进「环境」。注入点跟着页签走（vendor 补丁 #10 给布局/内容区加 `data-dsht-project` /
+  `data-dsht-section`）：项目约定 → 记忆（原装项目指令之后）、使用情况 → 使用情况页尾、辅助目录 → 环境（文件夹块之后）；
+  每处都还是纯 DOM + 找不到锚点就退到内容区 + 项目解析不出来也给可见说明。
+- **折叠态项目列表 = 排序后的前 8 行**：项目总数 ≤ 8 时全部显示、不出现「还有 N 个」；> 8 时折叠显示前 8 个，
+  底下「还有 N 个」（N = 总数 − 8）可展开。顺序就是补丁 #12 的结果（置顶保持宿主顺序、其余按最近活跃倒序、并列标题→id）。
+  这是上游原本的折叠行为，不需要额外补丁；此前的「按高度自适应」与「置顶全显 + 最近 3 个」两版都已撤掉。
+- **自动已解决**：线程最后一次活动 ≥ N 天、且最后一次回报恰好是 `done`（正在运行 / queued / 待拍板 / 受阻 / 已解决一律跳过）时，
+  由看板快照那一趟自动调 dsh-threads 的 `threads.resolve`。判定在客户端 `fetchBoard()` 完成时做一次（无定时器、无轮询）；
+  缓存键 `localStorage["project-hub:auto-resolved"]`（线程 id → 移入时间），同一线程只判一次；某条又被打开（上游在有新消息时
+  会把 `resolved` 置回 false）时下一次快照清掉标记，之后可再次被判。自动移入的行带一个「自动」小标记（悬停说明不是你点的），
+  看板顶部另有一行「已自动解决 N 条」。N 存在本插件 settings 的 `autoResolveDays`（默认 3，服务端与 UI 都夹在 1–30，
+  越界夹住并提示），「设置 → 通用」里有数字输入，保存走现有 settings 路由、立即生效。
+- **不再给上游让路，改成一键停用**：即使检测到 `@kyf-eng/dsh-threads` 已启用，本插件也照常挂载自己那份并渲染看板。
+  看板顶部出现提示「检测到官方 dsh-threads 也在运行，两个会冲突。停用它」，按钮走 DSH 的
+  `pluginManager.setBundleEnabled('@kyf-eng/dsh-threads', false)`（新增 `POST /project-hub/threads-disable`，
+  header 门禁），成功后显示「已停用，重启 DSH 生效」；**不会自动停用别人的插件**。两个都挂时第二个
+  `storageDomain.open('dsh_threads')` 抛 `already-open`：宿主捕获并写一行可读日志，面板照常渲染骨架，
+  数据区显示「线程数据被另一个 dsh-threads 占用」+ 同一个停用按钮，不白屏。判断逻辑
+  （`vendorDecision()`）现在总是 `mount: true`，只把 `upstream.enabled`（profile 清单 / 已开域 / 已注册运行时）
+  报给面板；自带的讨论串 UI 仍只在宿主确认 `owner=vendored` 时挂载，避免双注册槽位。
+- **侧栏项目排序**：上游 `projects.list` 已经算好 `lastActivity`（该项目所有讨论串 `updatedAt` 与项目自身 `updatedAt` 的最大值），
+  侧栏也按置顶→活动倒序排；我们补了两点并集中成一份实现（vendor 补丁 #12，桥名 `__dshProjectHubOrderProjects`）：
+  **置顶区保持宿主下发的相对顺序**（上游会把置顶也按活动重排），非置顶按活动倒序、时间相同或缺失时按**标题→id** 兜底
+  （上游直接依赖输入顺序）。看板与侧栏读同一个活动值（看板叫 `activity`，侧栏叫 `lastActivity`，同一公式）。
+- **目标打通**：dsh-threads 原装面板「通用」里本来就有「你想做些什么」的输入框（`settings.goal`，写的是它自己的
+  `goal` 字段）。我们不再另建输入框，只做两件事：① vendor 补丁 #11 在上游 `save()` 的 `refreshProjects()` 之后调
+  `__dshProjectHubAfterSave(project.id)`，保存当场 `POST /project-hub/refresh` 重建注入文本（原来是等 10 秒扫一次）；
+  ② 在该输入框下面注入一行状态：「这个目标会随系统提示词注入主对话与每个讨论串（本项目 N 个）；保存后立即重建」，
+  保存成功后变成「已保存并重建注入文本：主对话 + N 个讨论串，下一步生效」，重建失败则说明「最迟 10 秒的自动同步会重试」。
+  看板与面板读的是同一个 `goal` 字段，不缓存第二份。
+  **避免双重注入**：核实 `vendor/dsh-threads/dist/index.js` 后确认上游自己在注入目标——`projectPrompt` 的项目段
+  （order 2849）带 goal，且 `goal: role === "dispatcher"`，即**只进主对话**。所以我们的 `project-hub/goal` 段
+  改成**只对讨论串返回内容**，主对话返回空串：最终 prompt 里主对话只有上游那一段，讨论串只有我们这一段。
+- **记忆页签里接入「自动记忆」（不自建记忆）**：本机装了 `dsh-auto-memory` 就把三态接进来——已启用（写清怎么让它记、
+  怎么改/忘、信任状态、记忆在哪看、作用域，全部取自它自己的 README）、已安装未启用（一个「启用」按钮）、未安装
+  （一个「安装」按钮）。两个按钮都走 DSH 自己的 pluginManager（`setBundleEnabled` / `installBundle`，spec 就是真实包名
+  `dsh-auto-memory`），我们只读 profile manifest，不写文件、不发网络请求、不存任何记忆；读不到状态时显示
+  「无法读取插件状态」而不是消失。新增宿主路由 `POST /project-hub/auto-memory`（只读）与 `…/auto-memory/action`
+  （header 门禁），实现见 `src/auto-memory.js`。
 - **看板不再可能空白**：右侧栏的「项目看板」标签页本身会收到它所在的会话 id（`inject: (sessionId) => …`），
   之前只有会话标题旁的按钮会记录它——直接点标签页时宿主拿不到会话，`currentProjectId` 就是 `null`，看板看起来像空的。
   现在没有当前项目时渲染一块说明（怎么关联、`设为项目` 入口）+ 全部项目卡片 + 「打开最近的项目」按钮；

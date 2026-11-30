@@ -268,61 +268,66 @@ check("vendor: our patches are the waiting section's only source of truth", () =
   }
 });
 
-// ---- the yield switch ----
+// ---- mount policy: ours always runs, the other copy is reported ----
 //
-// Two owners of dsh_threads is DomainError('already-open'); missing threads is a
-// degraded board. Every branch below therefore has one right answer.
+// The old policy yielded to the upstream package so the two could never collide.
+// The user asked for our UI plus a one-click "disable the other copy" banner, so
+// `mount` is always true now and the decision only reports whether the real
+// package is enabled (that is what the banner reads).
 
-check("yield: a profile that is not selected mounts the vendored copy", () => {
+check("mount: a profile that is not selected still mounts our copy", () => {
   const sole = vendorDecision({ profile: { readable: true, dependency: null, bundled: false } });
   equal(sole.mount, true, "mount");
   equal(sole.owner, "vendored", "owner");
   equal(sole.reason, "sole-provider", "reason");
+  equal(sole.upstream.enabled, false, "upstream");
 });
 
-check("yield: saved but not enabled is ours to provide", () => {
+check("mount: saved but not enabled is ours to provide", () => {
   const saved = vendorDecision({ profile: { readable: true, dependency: "0.2.0", bundled: false } });
   equal(saved.mount, true, "mount");
   equal(saved.reason, "saved-but-not-enabled", "reason");
+  equal(saved.upstream.enabled, false, "upstream");
 });
 
-check("yield: the real package enabled in the profile wins", () => {
+check("mount: the real package enabled in the profile is mounted alongside us and reported", () => {
   const enabled = vendorDecision({ profile: { readable: true, dependency: "0.2.0", bundled: true } });
-  equal(enabled.mount, false, "mount");
-  equal(enabled.owner, "upstream", "owner");
-  equal(enabled.reason, "profile-bundled", "reason");
+  equal(enabled.mount, true, "mount");
+  equal(enabled.owner, "vendored", "owner");
+  equal(enabled.upstream.enabled, true, "upstream");
+  equal(enabled.upstream.reason, "profile-bundled", "upstream signal");
   // Selected through a bundle list rather than a saved dependency is still the
-  // loader's answer to "it is mounted": we must not fight it either.
-  equal(vendorDecision({ profile: { readable: true, dependency: null, bundled: true } }).mount, false, "bundled without dependency");
+  // loader's answer to "it is mounted": the banner must show for it too.
+  equal(
+    vendorDecision({ profile: { readable: true, dependency: null, bundled: true } }).upstream.enabled,
+    true,
+    "bundled without dependency"
+  );
 });
 
-check("yield: a live domain or a registered runtime beats the manifest", () => {
+check("mount: a live domain or a registered runtime is reported, never a reason to yield", () => {
   const clean = { readable: true, dependency: null, bundled: false };
-  equal(vendorDecision({ profile: clean, domainOpen: true }).reason, "domain-open", "reason");
-  equal(vendorDecision({ profile: clean, domainOpen: true }).mount, false, "mount");
-  equal(vendorDecision({ profile: clean, runtimeRegistered: true }).reason, "runtime-registered", "reason");
-  equal(vendorDecision({ profile: clean, runtimeRegistered: true }).mount, false, "mount");
-  // The domain wins over an unreadable manifest: it is positive evidence.
-  equal(vendorDecision({ profile: { readable: false }, domainOpen: true }).owner, "upstream", "owner");
+  const domain = vendorDecision({ profile: clean, domainOpen: true });
+  equal(domain.mount, true, "mount with a live domain");
+  equal(domain.upstream.enabled, true, "upstream with a live domain");
+  equal(domain.upstream.reason, "domain-open", "reason");
+  const runtime = vendorDecision({ profile: clean, runtimeRegistered: true });
+  equal(runtime.mount, true, "mount with a registered runtime");
+  equal(runtime.upstream.enabled, true, "upstream with a registered runtime");
+  equal(runtime.upstream.reason, "runtime-registered", "reason");
+  // An unreadable manifest does not hide positive evidence.
+  equal(vendorDecision({ profile: { readable: false }, domainOpen: true }).upstream.enabled, true, "unreadable + domain");
 });
 
-check("yield: anything unknown yields instead of risking a double registration", () => {
-  for (const state of [
-    {},
-    { profile: { readable: false } },
-    { profile: null },
-    { profile: { readable: true, dependency: null, bundled: undefined } }
-  ]) {
+check("mount: anything unknown still mounts, with no upstream signal", () => {
+  for (const state of [{}, { profile: { readable: false } }, { profile: null }]) {
     const decision = vendorDecision(state);
-    if (state.profile?.readable === true && state.profile.bundled === undefined) {
-      // A readable manifest with no bundle list is still a readable manifest.
-      equal(decision.mount, true, "readable manifest without a bundle list");
-      continue;
-    }
-    equal(decision.mount, false, "mount for " + JSON.stringify(state));
-    equal(decision.owner, "unknown", "owner for " + JSON.stringify(state));
+    equal(decision.mount, true, "mount for " + JSON.stringify(state));
     equal(decision.reason, "profile-unknown", "reason for " + JSON.stringify(state));
+    equal(decision.upstream.enabled, false, "upstream for " + JSON.stringify(state));
   }
+  // A readable manifest with no bundle list is still a readable manifest.
+  equal(vendorDecision({ profile: { readable: true, dependency: null, bundled: undefined } }).mount, true, "readable without a bundle list");
 });
 
 check("yield: profileDependencyState reads the manifest, and never throws", () => {

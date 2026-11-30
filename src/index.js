@@ -35,10 +35,12 @@ import { boardContextText, boardView, convergeThreads, loadBoard, loadBoardSync 
 import { digestText, eventsOf, loadNotes, loadNotesSync } from "./digest.js";
 import { probeThreads, profileInstallState, readInstalledVersion, registrySignal, threadsCapability } from "./threads-probe.js";
 import { installForOwner, installThreads, threadsInstallPlan } from "./threads-install.js";
+import { AUTO_MEMORY_BUNDLE, AUTO_MEMORY_SPEC, autoMemoryAction, autoMemoryState } from "./auto-memory.js";
 import {
   OWNER_UNKNOWN,
   OWNER_UPSTREAM,
   OWNER_VENDORED,
+  VENDORED_THREADS_BUNDLE,
   VENDORED_THREADS_COMMIT,
   VENDORED_THREADS_CONFIG,
   VENDORED_THREADS_VERSION,
@@ -75,6 +77,17 @@ try {
 }
 
 const REFRESH_MS = 10000;
+
+/**
+ * The reason a vendored dsh-threads mount failed, in the two fields the panel
+ * shows. `already-open` means another owner holds the `dsh_threads` storage
+ * domain — the one conflict that needs the user to disable the other copy.
+ */
+function describeMountError(error) {
+  const message = String(error?.message ?? error);
+  const code = typeof error?.code === "string" && error.code.length > 0 ? error.code : /already[-_ ]?open/i.test(message) ? "already-open" : "mount-failed";
+  return { code, message, alreadyOpen: code === "already-open" || /already[-_ ]?open/i.test(message) };
+}
 
 // Startup breadcrumbs: DSH swallows plugin load errors, so write them to a file
 // we can read after a restart instead of guessing why the plugin did not mount.
@@ -213,12 +226,13 @@ export async function apply(ctx, config) {
   //
   // One package, a complete experience: this package carries
   // @kyf-eng/dsh-threads@0.2.0 itself instead of asking the user to install it.
-  // The decision is taken once, before anything opens `dsh_threads`: when the
-  // real package is enabled in this profile we yield and never touch the domain,
-  // because a second owner is DomainError('already-open') at best and a duplicate
-  // UI at worst (docs/vendoring-feasibility.md). An unreadable profile yields too.
-  const vendor = { decision: null, mounted: false, error: null };
-  /** The running profile's directory; "" when it cannot be named (the decision then yields). */
+  // We always mount our copy now — even when the real package is enabled — and
+  // the panel offers a one-click "disable the other copy" instead of silently
+  // yielding. Two owners of `dsh_threads` is still a hard error, so the mount is
+  // guarded: a DomainError('already-open') becomes a readable state in the panel
+  // (see threadsConflict below), never a blank page.
+  const vendor = { decision: null, mounted: false, error: null, errorInfo: null, domainWasOpen: false };
+  /** The running profile's directory; "" when it cannot be named (the decision still mounts, without an upstream signal). */
   const profileDir = () => {
     const known = runtime.profileContext();
     if (typeof known?.dir === "string" && known.dir.length > 0) return known.dir;
@@ -228,19 +242,22 @@ export async function apply(ctx, config) {
       const base = ctx.baseUrl;
       if (typeof base === "string" && base.length > 0) return fileURLToPath(base);
     } catch {
-      // still nothing: "unknown" below makes the decision yield
+      // still nothing: the decision mounts anyway, with no upstream signal
     }
     return "";
   };
   try {
+    vendor.domainWasOpen = runtime.storageDomain()?.get?.("dsh_threads") !== undefined;
     vendor.decision = vendorDecision({
       profile: profileDependencyState(profileDir()),
-      domainOpen: runtime.storageDomain()?.get?.("dsh_threads") !== undefined,
+      domainOpen: vendor.domainWasOpen,
       runtimeRegistered: registrySignal(lookupRegistry(ctx))
     });
   } catch (error) {
-    vendor.decision = { mount: false, owner: OWNER_UNKNOWN, reason: "probe-failed" };
-    warn("cannot decide whether to mount the vendored dsh-threads: " + String(error));
+    // Even a broken probe mounts: the user asked for our UI, and the mount guard
+    // below turns any real conflict into a state the panel can show.
+    vendor.decision = { mount: true, owner: OWNER_VENDORED, reason: "probe-failed", upstream: { enabled: false, reason: null } };
+    warn("cannot decide whether the upstream dsh-threads is enabled: " + String(error));
   }
   if (vendor.decision.mount === true) {
     // Lazy import: a profile that runs the real package never reads these bytes,
@@ -248,21 +265,34 @@ export async function apply(ctx, config) {
     try {
       ctx.plugin(await loadVendoredThreads(), VENDORED_THREADS_CONFIG);
       vendor.mounted = true;
-      info("vendored @kyf-eng/dsh-threads " + VENDORED_THREADS_VERSION + " mounted (" + vendor.decision.reason + ")");
       breadcrumb("vendored threads mounted: " + vendor.decision.reason);
     } catch (error) {
       vendor.error = error;
-      warn("the vendored dsh-threads did not mount: " + String(error));
-      breadcrumb("vendored threads failed: " + String(error));
+      vendor.errorInfo = describeMountError(error);
+      warn("the vendored dsh-threads did not mount: " + describeMountError(error).message);
+      breadcrumb("vendored threads failed: " + describeMountError(error).message);
     }
-  } else {
-    info("discussion threads come from the installed @kyf-eng/dsh-threads (" + vendor.decision.reason + ")");
-    breadcrumb("vendored threads yielded: " + vendor.decision.reason);
   }
+  // The upstream copy may hold the storage domain before our apply even runs.
+  // That is a conflict we can prove without waiting for a throw, and the panel
+  // gets the same "already-open" state as a caught DomainError.
+  if (vendor.errorInfo === null && vendor.decision?.upstream?.enabled === true && vendor.domainWasOpen) {
+    vendor.errorInfo = {
+      code: "already-open",
+      message: "the dsh_threads storage domain was already open when this plugin mounted (the upstream dsh-threads owns it)",
+      alreadyOpen: true
+    };
+    warn("dsh_threads is already open: the upstream dsh-threads owns it; disable it to use this copy");
+    breadcrumb("vendored threads conflict: already-open");
+  }
+  if (vendor.mounted === true) info("vendored @kyf-eng/dsh-threads " + VENDORED_THREADS_VERSION + " mounted (" + vendor.decision.reason + ")");
+  else if (vendor.decision?.upstream?.enabled === true) info("the upstream dsh-threads is also enabled (" + vendor.decision.upstream.reason + ")");
+  else info("discussion threads come from this package (" + vendor.decision.reason + ")");
   /** Who owns the thread half right now — the board says this instead of guessing. */
   const threadsOwner = () => {
     if (vendor.mounted) return OWNER_VENDORED;
-    if (vendor.decision?.owner === OWNER_UPSTREAM) return OWNER_UPSTREAM;
+    // Our copy did not mount; if the upstream one is running, it owns the data.
+    if (vendor.decision?.upstream?.enabled === true) return OWNER_UPSTREAM;
     // Mounted-to-be but the import failed: nothing owns it.
     return OWNER_UNKNOWN;
   };
@@ -280,6 +310,12 @@ export async function apply(ctx, config) {
   // opened from any project's ⋮ menu.
   const PROJECT_ROUTE = "/project-hub/project";
   const THREADS_INSTALL_ROUTE = "/project-hub/threads-install";
+  // One click: disable the OTHER copy (never ours), through DSH's plugin manager.
+  const THREADS_DISABLE_ROUTE = "/project-hub/threads-disable";
+  // dsh-auto-memory is never implemented here: one read-only probe (three states)
+  // and one action that goes through DSH's own plugin manager.
+  const AUTO_MEMORY_ROUTE = "/project-hub/auto-memory";
+  const AUTO_MEMORY_ACTION_ROUTE = "/project-hub/auto-memory/action";
   const readBody = (req) =>
     new Promise((resolve, reject) => {
       let size = 0;
@@ -317,6 +353,23 @@ export async function apply(ctx, config) {
 
   /** One POST per install; a second click while pnpm runs is a duplicate, not a retry. */
   let installInFlight = false;
+
+  /**
+   * The memory tab's "auto memory" block (src/auto-memory.js).
+   *
+   * Read fresh on every request: a click installs/enables through DSH's manager,
+   * and a cached answer would show the wrong state right afterwards. Three states
+   * only — the profile manifest decides them, exactly like the threads install.
+   */
+  const autoMemorySnapshot = () => {
+    const profile = runtime.profileContext();
+    return autoMemoryState({
+      manager: runtime.pluginManager(),
+      profile: typeof profile?.name === "string" ? profile.name : null,
+      state: profileInstallState(typeof profile?.dir === "string" ? profile.dir : "", AUTO_MEMORY_BUNDLE)
+    });
+  };
+  let autoMemoryBusy = false;
 
   /** The whole panel's data, plus which project the requesting session belongs to. */
   const boardSnapshot = async (sessionId) => {
@@ -412,16 +465,27 @@ export async function apply(ctx, config) {
     // of blaming the wrong package (see boardState() in src/client.js).
     const owner = threadsOwner();
     const installedVersion = readInstalledVersion({ profilesDir: resolved.threadsProfilesDir.trim() });
-    const threads = threadsCapability(runtime.threads(), {
-      projects: out.length,
-      // Corroboration only, never a signal: the file also survives an uninstall.
-      storageFile: existsSync(registry.path),
-      // A vendored copy has no npm record in the profile, so it reports its own
-      // version — the panel then knows it was checked against the baseline.
-      version: owner === OWNER_VENDORED ? VENDORED_THREADS_VERSION : installedVersion.version,
-      owner,
-      reason: vendor.decision?.reason ?? null
-    });
+    const threads = {
+      ...threadsCapability(runtime.threads(), {
+        projects: out.length,
+        // Corroboration only, never a signal: the file also survives an uninstall.
+        storageFile: existsSync(registry.path),
+        // A vendored copy has no npm record in the profile, so it reports its own
+        // version — the panel then knows it was checked against the baseline.
+        version: owner === OWNER_VENDORED ? VENDORED_THREADS_VERSION : installedVersion.version,
+        owner,
+        // The panel's "who" line: the winning signal, not our own attempt. When
+        // the upstream copy is enabled it is the one that owns the data; when our
+        // mount failed the error code says why.
+        reason: vendor.errorInfo?.code ?? (vendor.decision?.upstream?.enabled === true ? vendor.decision.upstream.reason : vendor.decision?.reason ?? null)
+      }),
+      // The panel's conflict banner: the upstream package is enabled alongside us.
+      upstream: vendor.decision?.upstream ?? { enabled: false, reason: null },
+      // A conflict the host can prove (mount threw already-open, or the domain was
+      // already held). The panel renders an error state, never a blank board.
+      conflict: vendor.errorInfo?.alreadyOpen === true,
+      error: vendor.errorInfo === null ? null : { code: vendor.errorInfo.code, message: vendor.errorInfo.message }
+    };
     // The optional second install (src/threads-install.js), downgraded to
     // "bundled" when our own vendored copy provides the thread half.
     const install = installForOwner(threadsInstallSnapshot(), owner);
@@ -825,6 +889,8 @@ export async function apply(ctx, config) {
               },
               conventions: conventionsOf(kb),
               kb: { count: kb.docs.length, chars: kbChars(kb) },
+              // The goal status line says how many threads the section reaches.
+              threads: threads.length,
               usage,
               workspace:
                 project.workspaceId.length === 0
@@ -832,7 +898,10 @@ export async function apply(ctx, config) {
                   : workspace === null
                     ? { id: project.workspaceId, path: null, title: null, missing: true }
                     : { id: workspace.id, path: workspace.path, title: workspace.title, missing: false },
-              sandbox: { available: runtime.sandboxAvailable() }
+              sandbox: { available: runtime.sandboxAvailable() },
+              // The settings dialog's "auto-resolve" block edits this value; the
+              // boundary clamp lives in src/settings.js so both routes agree.
+              settings: currentPreferences()
             });
           } catch (error) {
             reply(400, { ok: false, error: String(error?.message ?? error) });
@@ -845,6 +914,153 @@ export async function apply(ctx, config) {
   } catch (error) {
     warn("cannot register the project route: " + String(error));
     breadcrumb("project route failed: " + String(error));
+  }
+
+
+
+  // ---- one click: disable the upstream copy (never ours) ----
+  //
+  // Only the user may do this: the panel shows the button, the host calls DSH's
+  // plugin manager, and nothing here writes the profile. The copy that stays is
+  // always this package's vendored one.
+  try {
+    const webServer = ctx.webServer;
+    if (webServer !== undefined && webServer !== null && typeof webServer.register === "function") {
+      const off = webServer.register({
+        kind: "exact",
+        path: THREADS_DISABLE_ROUTE,
+        handler: async (req, res) => {
+          const reply = (status, payload) => {
+            res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify(payload));
+          };
+          try {
+            if (req.method !== "POST") return reply(405, { ok: false, code: "method", error: "只支持 POST" });
+            if (req.headers["x-project-hub"] !== "1") {
+              return reply(403, { ok: false, code: "header", error: "缺少 x-project-hub 请求头" });
+            }
+            await readBody(req);
+            const manager = runtime.pluginManager();
+            if (manager === null || typeof manager !== "object" || typeof manager.setBundleEnabled !== "function") {
+              return reply(501, { ok: false, code: "no-api", error: "no plugin manager in this host" });
+            }
+            const result = await manager.setBundleEnabled(VENDORED_THREADS_BUNDLE, false);
+            const application = typeof result?.application === "string" ? result.application : "failed";
+            const failed = application === "failed" || application === "cancelled";
+            const payload = {
+              ok: !failed,
+              application,
+              restartRequired: application === "restart-required",
+              changed: result?.changed === true,
+              code: typeof result?.error?.code === "string" ? result.error.code : null,
+              message: typeof result?.error?.message === "string" ? result.error.message : null
+            };
+            if (failed) {
+              warn("disabling the upstream dsh-threads failed: " + String(payload.code ?? "") + " " + String(payload.message ?? ""));
+              return reply(400, payload);
+            }
+            info("upstream @kyf-eng/dsh-threads disabled (" + application + ")");
+            breadcrumb("upstream dsh-threads disabled: " + application);
+            return reply(200, payload);
+          } catch (error) {
+            reply(400, { ok: false, code: "operation-error", error: String(error?.message ?? error) });
+          }
+        }
+      });
+      if (typeof off === "function") ctx.effect?.(() => off, "dsh-claude-project-ui: threads disable route");
+      breadcrumb("threads disable route at " + THREADS_DISABLE_ROUTE);
+    }
+  } catch (error) {
+    warn("cannot register the threads disable route: " + String(error));
+  }
+
+  // ---- the memory tab's auto-memory block: probe + one click (no network) ----
+  //
+  // We do not implement memory. dsh-auto-memory already is the memory system; this
+  // plugin only says which of the three states the profile is in and offers the
+  // one step that fixes it. The install/enable call goes through DSH's plugin
+  // manager (the same service the plugin market uses), never through this plugin
+  // writing the profile: the manager owns pnpm, the bundle list and the rollback.
+  try {
+    const webServer = ctx.webServer;
+    if (webServer !== undefined && webServer !== null && typeof webServer.register === "function") {
+      const off = webServer.register({
+        kind: "exact",
+        path: AUTO_MEMORY_ROUTE,
+        handler: async (req, res) => {
+          const reply = (status, payload) => {
+            res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify(payload));
+          };
+          try {
+            if (req.method !== "POST") return reply(405, { ok: false, error: "只支持 POST" });
+            const raw = await readBody(req);
+            JSON.parse(raw.length > 0 ? raw : "{}");
+            reply(200, { ok: true, memory: autoMemorySnapshot() });
+          } catch (error) {
+            reply(400, { ok: false, error: String(error?.message ?? error) });
+          }
+        }
+      });
+      if (typeof off === "function") ctx.effect?.(() => off, "dsh-claude-project-ui: auto-memory probe route");
+      breadcrumb("auto-memory probe route at " + AUTO_MEMORY_ROUTE);
+
+      const offAction = webServer.register({
+        kind: "exact",
+        path: AUTO_MEMORY_ACTION_ROUTE,
+        handler: async (req, res) => {
+          const reply = (status, payload) => {
+            res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify(payload));
+          };
+          try {
+            if (req.method !== "POST") return reply(405, { ok: false, code: "method", error: "只支持 POST" });
+            if (req.headers["x-project-hub"] !== "1") {
+              return reply(403, { ok: false, code: "header", error: "缺少 x-project-hub 请求头" });
+            }
+            const raw = await readBody(req);
+            const body = JSON.parse(raw.length > 0 ? raw : "{}");
+            if (autoMemoryBusy) return reply(409, { ok: false, code: "busy", error: "另一次操作正在进行", memory: autoMemorySnapshot() });
+            autoMemoryBusy = true;
+            let outcome;
+            try {
+              outcome = await autoMemoryAction({
+                action: body.action === "install" ? "install" : "enable",
+                manager: runtime.pluginManager()
+              });
+            } finally {
+              autoMemoryBusy = false;
+            }
+            // The profile manifest is written by DSH's manager, not by us; in the
+            // same tick it may not show the new bundle yet. Fold the accepted step
+            // into the returned state so the panel does not re-offer the same
+            // button, and say "restart to load" in the copy.
+            const snapshot = autoMemorySnapshot();
+            const memory =
+              outcome.ok === true && outcome.action === "enable"
+                ? { ...snapshot, state: "enabled", bundled: true, available: false, reason: "already-enabled" }
+                : outcome.ok === true && outcome.action === "install"
+                  ? { ...snapshot, state: "installed", dependency: snapshot.dependency ?? AUTO_MEMORY_SPEC }
+                  : snapshot;
+            if (outcome.code === "no-api") return reply(501, { ...outcome, memory });
+            if (outcome.ok !== true) {
+              warn("auto-memory action failed: " + String(outcome.code ?? "") + " " + String(outcome.message ?? ""));
+              return reply(400, { ...outcome, memory });
+            }
+            info("auto-memory " + outcome.action + " -> " + String(outcome.application ?? ""));
+            breadcrumb("auto-memory " + outcome.action + " " + String(outcome.application ?? ""));
+            return reply(200, { ...outcome, memory });
+          } catch (error) {
+            reply(400, { ok: false, code: "operation-error", error: String(error?.message ?? error) });
+          }
+        }
+      });
+      if (typeof offAction === "function") ctx.effect?.(() => offAction, "dsh-claude-project-ui: auto-memory action route");
+      breadcrumb("auto-memory action route at " + AUTO_MEMORY_ACTION_ROUTE);
+    }
+  } catch (error) {
+    warn("cannot register the auto-memory routes: " + String(error));
+    breadcrumb("auto-memory routes failed: " + String(error));
   }
 
   // ---- rebuild the injected prompt text (the panel after changing a project) ----

@@ -63,7 +63,7 @@ tarball **逐字节相同**，已核对：
 3. **让路**：用户自己装了并启用了上游包时，上面两处都不挂载（`src/threads-vendor.js`
    的 `vendorDecision()`），见 README 的「两个档」一节。
 
-### 8 处补丁（`scripts/sync-client.mjs` 的 `PATCHES`）
+### 12 处补丁（`scripts/sync-client.mjs` 的 `PATCHES`）
 
 内联的不是上游原文，而是「上游原文 + 下表」。每条补丁在脚本里都有一个**只出现一次**的
 锚点，上游一改代码、锚点找不到，`npm test` 会直接失败，而不是悄悄少打一条：
@@ -78,6 +78,10 @@ tarball **逐字节相同**，已核对：
 | 6 | a board row is not numbered, so it shows the board glyph instead of "#0" | 不伪造讨论串编号 |
 | 7 | one helper: open the project board for a row that has no thread of its own | 新增 `openBoardWaiting()`，只做一件事：调 `threadsWaitingBridge.open()`（由本插件设置成「打开项目看板」） |
 | 8 | 新增 ⋮ 菜单的「重命名 / Rename」（4 条锚点：`the Rename item's label exists in Chinese`、`the Rename item's label exists in English`、`the ⋮ menu gets a Rename item before Settings (upstream has none)`、`Rename opens the original settings dialog and focuses its own name input`） | 上游菜单没有这一项。菜单项带一枚内联单色铅笔（沿用文件里的 `Svg$2` 描边，不引入资源）；点击**打开上游原装的项目设置**，再由 `globalThis.__dshProjectHubFocusName` 把光标放进它自己的名称输入框并全选。**不替换任何上游面板** |
+| 9 | 新增「环境 / Environment」页签并把文件夹块挪过去（5 条锚点：`the project settings get an Environment label in Chinese`、`the project settings get an Environment label in English`、`an Environment entry sits between Memory and Usage in the nav`、`the folder block leaves the General tab`、`the Environment tab renders the folder block`） | 用户要对齐 Claude 的 通用/记忆/环境/使用情况/高级。页签排在「记忆」与「使用情况」之间，图标复用单色 `ProjectIcon folder`；主文件夹路径块（含我们注入的「更多文件夹…」按钮）从「通用」移进「环境」 |
+| 10 | 给注入用的两个 data 属性（2 条锚点：`the settings dialog carries the project id (injection hook)`、`the settings body carries the active section (injection hook)`） | 原生对话框不暴露它打开的是哪个项目、当前在哪一页。给布局节点加 `data-dsht-project`（项目 id）、给内容区加 `data-dsht-section`（当前页签），注入器据此把「项目约定」放进记忆、「使用情况」放进使用情况、「辅助目录」放进环境——不再依赖看板的当前会话 |
+| 11 | 保存项目后立刻重建注入文本（1 条锚点：`a project-settings save rebuilds the injected prompt text immediately (goal wiring)`） | 上游的 `save()` 只 `projects.update` + `refreshProjects()`，我们注入的「目标」段要等 10 秒扫一次。在 `refreshProjects()` 之后调 `globalThis.__dshProjectHubAfterSave(project.id)`，由本包立刻 `POST /project-hub/refresh` 重建，并在目标输入框下面显示「已保存并重建注入文本」 |
+| 12 | 侧栏项目列表的排序走本包的桥（1 条锚点：`the sidebar's project list: pinned keep the host order, the rest go newest-activity first with a stable title tie-break`） | 上游自己的 `sidebarProjects` 是「置顶在前，其余按 `lastActivity` 倒序」；我们补两件事：置顶区**保持宿主下发的相对顺序**（上游把置顶也按活动重排），以及时间相同/缺失时用**标题→id** 兜底（上游直接返回 0，依赖输入顺序）。排序实现只在 `src/client.js` 的 `sidebarProjectOrder`，桥名 `__dshProjectHubOrderProjects`，与看板的 `activity` 同一口径 |
 
 这些改动不改变上游的行为语义：只是把「等待您处理」这块从「几乎恒为 0」接成「真的在等你的
 东西」，并让空态说明它到底收了什么。

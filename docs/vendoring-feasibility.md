@@ -132,6 +132,12 @@ artifact：我们变成「一个包一份 client bundle，里面装两套 UI」�
 
 **结论：内嵌与共存互斥。** 不是“要小心”，是同包名 + 同存储域双重硬冲突。
 
+> **后续修订（2026-12-01）**：产品决策改为「优先自己 + 一键停用上游」。上面这些冲突仍然真实存在，
+> 处理方式变了：我们**总是挂载**内置那份；检测到上游启用时，看板顶部提示冲突并提供「停用它」按钮
+> （`pluginManager.setBundleEnabled('@kyf-eng/dsh-threads', false)`，必须用户点）；第二个 `open` 的
+> `already-open` 被捕获成面板里的错误态而不是白屏；讨论串 UI 那半边仍只在宿主确认 `owner=vendored` 时
+> 挂载，避免双注册槽位。本文件下面「所以本轮做什么」记录的是 0.5.0 之前的决策，已被上述修订取代。
+
 ## 4. 所以本轮做什么
 
 - **不内嵌代码**（不搬 `dist/index.js` / `dist/client.js` / `cordis.patch.yml`）。`vendor/dsh-threads/`
