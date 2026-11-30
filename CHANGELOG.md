@@ -1,5 +1,105 @@
 # Changelog
 
+## 0.4.4 — 2026-12-01
+
+**前置可选用：装不装 `@kyf-eng/dsh-threads` 都能用，两个包同时装也不冲突。** 上一轮考虑过把
+dsh-threads 声明成本插件的 dependency 一起装——**放弃**：那会把用户自己装的那份挤掉，造成重复加载
+和版本冲突，正好和「装了也不冲突」相反。
+
+- **新增 `src/threads-probe.js`**：两个独立信号交叉判断 dsh-threads 是否真的在本进程里——
+  ① `storageDomain.get("dsh_threads")` 有没有句柄（dsh-threads 自己在 `apply` 里打开并持有，
+  本插件从不自己打开这个域）；② Cordis 插件注册表里有没有 `name` 为 `dsh-threads` 的运行时
+  （覆盖「entry 在、apply 还没跑完或失败」那段窗口）。**不看存储文件**：装了但没建项目照样没这个
+  文件，卸载之后文件也还在——它只作为佐证出现在返回值里，不参与判断。任一为真即算装了；探测永不
+  抛异常，宿主没有这些服务时按「没装」处理。
+- **board 路由新增能力标志**：`threads: { installed, signals: { domain, runtime, storageFile }, projects }`。
+  每次快照现读，装/卸 dsh-threads 不需要重载本插件。
+- **面板改成三态**（客户端纯函数 `boardState()`）：① 没装 → 一条提示「未检测到 @kyf-eng/dsh-threads」，
+  说明装它才会有讨论串与任务、现在能用的四项（知识库、上下文简报、项目文件夹、`/hub`），并给出在
+  DSH 插件市场里搜索安装的指引；② 装了但没有项目 → 保留原来的「还没有 dsh-threads 项目」（只有这时
+  它才准确）；③ 正常看板。没装时不抛异常、不刷警告日志，folders / settings / kb 全部照常。
+- **文案**：zh/en 各 +6 条（97 → **103**：5 条未安装提示 + 1 条版本不符提示），README 里的「97 条」同步改成 103。
+- **id / 槽位冲突核查（结论：不改名）**：两个包的 `cordis.patch.yml` 各插一条 entry，id 分别是
+  `dsh-claude-project-ui` 与 `dsh-threads`，不重名，所以不改 id；改名会让用户 patch 层里按 id 写的
+  配置失效（cordis patch 按 id 定位）——本机 desktop patch 层当前没有针对本插件 id 的覆盖，实测没有
+  配置可丢，但没有理由为「已唯一」的 id 承担这个风险。客户端槽位 key/id 也各带前缀：本插件
+  `project-hub` / `project-folders` / `project-hub-folders` / locale `project-hub`，上游
+  `@kyf-eng/dsh-threads`、`@kyf-eng/dsh-threads/chat`、`dsh-threads`、`dsh-threads-sidebar-projects`、
+  `dsh-threads-projects`、locale `dshThreads`——两个页签、两个会话头部按钮各渲染一次，不重复注册。
+- **只读边界未变**：仍然只有 `src/mainfolder.js`（切主文件夹）会写 `dsh_threads.json`，新代码纯读。
+- **钉版（用户 2026-12-01 追加要求）**：以后**总是基于我们的 fork**，不跟上游最新。
+  fork `lanechenhku/dsh-threads` 上打了轻量 tag `v0.2.0-baseline` → commit
+  `469f32c3de8ccce61f88acdb527e5e0131c2ddd1`（= 上游 `v0.2.0` tag 指向的 release commit，不是 HEAD）。
+  核对：npm 0.2.0 tarball 的 5 个随包文件（`package.json`/`dist/index.js`/`dist/client.js`/`cordis.patch.yml`/`LICENSE`）
+  与该 commit 的 blob sha **逐字节一致**；tarball sha512 与 registry 元数据一致；HEAD 只多改了一个 `vitest.config.ts`。
+  完整事实与命令见 [`docs/dsh-threads-baseline.md`](docs/dsh-threads-baseline.md)。
+- **包名不变**：fork 保持 `@kyf-eng/dsh-threads`，不改名——同名就是同一个包，用户只会装到一份；
+  改名反而会同时加载并抢同一个 `dsh_threads` 域。**换源换的是安装来源，不是包名。**
+- **钉版安装写法已核实**（没有装进任何 profile）：DSH 的 `parseInstallSpec` 接受 `github:` 前缀，
+  并用隔离的 pnpm 11.28.5 在 `/tmp` 跑 `--lockfile-only` 实测
+  `github:lanechenhku/dsh-threads#v0.2.0-baseline` 解析到 `codeload…/tar.gz/469f32c3…`（包名一致，pnpm 未拒绝）。
+- **版本不一致只提示不拦**：宿主读「本插件所在 profile 安装的 dsh-threads 版本」（只认依赖本插件且在
+  `dsh.profile.bundles` 里选了本插件的 profile；多个 profile 版本冲突 → 读作未知，不猜），
+  快照多出 `threads.version` / `threads.verified`；不是 0.2.0 时看板上方一行提示「未在此版本上验证」，
+  不报错、不阻断；读不到就什么都不说。新增配置 `threadsProfilesDir`（默认 `~/.dsh/profiles`，只读）。
+- **保险**：fork 了上游 `lanechenhku/dsh-threads`（纯净镜像，不改内容、不同步改动）。
+  授权核对（2026-12-01 用 GitHub API 实测）：上游仓库根目录**有** `LICENSE`（MIT，Copyright 2026 fky），
+  npm 包内也带同一份，`package.json` 的 `license` 是 `MIT`（旧记录说「上游没有 LICENSE 文件」，已过时不采用）。
+- **测试**：harness 54 → **61** 条全绿（探测两信号、无 dsh-threads 的宿主照常加载且零警告、patch id
+  不冲突、面板三态、槽位 id 不撞、版本探测只认运行中的 profile、版本不符只提示不拦），`test/spec-check.mjs` 通过。
+- **商店文案（本轮重写，定位：Claude Projects）**：`package.json` 的 `description` 换成中文在前的
+  候选 1（125 字符）——第一句就是「想要 Claude Projects 的项目界面？DeepSeek Harness 里就有」，
+  后接一屏看板 / 多辅助文件夹（系统原生选择器）/ 回报自动变任务，`dsh-threads` 只在句尾一句「可选」
+  （商店卡片与 npm 首段都读这个字段，**发布 0.4.4 后才生效**）。README 中英首屏重排为
+  「一句话 + 三个最能打的 + 从 Claude Projects 过来会看到什么」；原「和 dsh-threads 的关系」
+  「前置：是可选的」「版本与兼容性」三节合入安装前的 `## 兼容性`，dsh-threads 降级为其中一个小节。
+  GitHub About 换成 333 字符版（中文在前、英文在后，写明可选 / 共存），**尚未执行** `gh repo edit`；
+  候选、计数命令与一致性核对记在 [`docs/store-copy-0.4.4.md`](docs/store-copy-0.4.4.md)，
+  历史候选见 [`docs/about-drafts.md`](docs/about-drafts.md)。README 里文案条数 97 → 103
+  （与 `src/client.js` 的 `MESSAGES.zh/en` 实测一致），侧栏页签名统一写「项目看板」。
+- **0.4.4 其他文档**：README 里原来写「需要 dsh-threads」的地方改成「可选前置」；
+  探测/共存/隔离 profile 的可复现证据记在 [`docs/optional-threads-0.4.4.md`](docs/optional-threads-0.4.4.md)。
+
+- **一键装 dsh-threads（A 档，本轮新增）**：面板的「未检测到 @kyf-eng/dsh-threads」提示里加了按钮。
+  真相是 DSH 把装插件整套流程做成了 Cordis 服务 `pluginManager`（`installBundle` / `setBundleEnabled`），
+  和 **Web 插件市场、`plugin_manager` 模型工具**调用的是同一个服务（后者就在
+  `dsh-plugin-manager/lib/types/tools.js:102,139` 直接调它）；本插件用 `ctx.get("pluginManager")`
+  取服务（Cordis 的 `get` 不要求 `inject`，缺服务返回 `undefined`），所以 headless 宿主照常加载。
+  三个分支按 profile 的 `package.json` **现读**决定：没依赖 → `installBundle` 装钉版
+  `github:lanechenhku/dsh-threads#v0.2.0-baseline`；依赖在但 `dsh.profile.bundles` 没有 → 只
+  `setBundleEnabled`（不跑 pnpm、不联网）；两样都有 → **不调用**、只提示「已配置，重启后生效」。
+  新路由 `POST /project-hub/threads-install`（`x-project-hub: 1` 头、405/501/409/400 各有语义，
+  **永不抛到进程外**），面板两步确认（第二次才写 profile），结果区分 `applied`（不用重启）/
+  `restart-required` / `skip` / 失败（`build-blocked` 点名待放行脚本）。拿不到服务的宿主退回 C 档：
+  非桌面 profile 给一条可复制的命令，**桌面版不给命令**（CLI 无条件拒 `desktop`）只指回插件市场。
+  **B 档（自己写 profile）刻意不做**：DSH 在那里加锁、跑 pnpm、失败还原，再写一遍只会抢同一个文件。
+  **前提纠错（实测）**：把 dsh-threads 从 `dsh.profile.bundles` 删掉、依赖留着，隔离 `DSH_HOME` 里
+  `--dump-config` 得到的 `dsh-threads` 行数是 **0**——所以「声明成 dependency 会重复加载」不成立，
+  不写进依赖的真实理由是换源与 hoisted 布局打架、且会把本插件的安装拖上 git 构建风险。
+  完整证据（文件:行 + 复现命令）见 [`docs/two-installs-problem.md`](docs/two-installs-problem.md)。
+- **文案**：zh/en 各 +15 条（103 → **118**），README 的条数同步改。
+- **测试**：61 → **71** 条全绿（新增 8 条安装路由：无服务/桌面无命令/一键装/已装跳过/只差启用/
+  失败与抛异常/**成功或失败都不自己写 profile**/头与 POST 校验；2 条客户端：按钮何时出现、
+  失败文案两种语言）。
+
+- **内嵌（vendor）@kyf-eng/dsh-threads 已评估——不可行，没有搬代码**：宿主侧可行（patch 行的 `name`
+  可以是包内子路径，只要 `exports` 开口子；实测未声明的子路径 → `ERR_PACKAGE_PATH_NOT_EXPORTED`）；
+  但**客户端侧不可行**：client 半边按**包**发现（`exports["./client"]` + Loader 行名必须是精确包名），
+  子路径行名不产生 client 源，`dsh.client` 也没有第二个入口字段，一个包只能有一份 client bundle。
+  共存同样互斥：同包名两个活跃 Loader 源会让 `client-modules` 直接抛
+  "resolves from multiple active Loader sources"，存储域第二次 open 抛 `DomainError('already-open')`。
+  因此保留 A 档「一键安装」作为唯一形态。三问的结论、文件:行证据与复现命令见
+  [`docs/vendoring-feasibility.md`](docs/vendoring-feasibility.md)。
+- **致谢（用户明确要求）**：README **顶部**（中英各一段）新增「致谢 / Credits」——讨论串与项目工作流
+  来自 `@kyf-eng/dsh-threads`（**作者 fky（Kyf-eng）**，MIT，`Copyright (c) 2026 fky`）；新增
+  [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)（来源仓库、npm 维护者、MIT 全文、我们补了什么、
+  只读/唯一写路径、版本策略）。**许可文件原样留档**：`vendor/dsh-threads/LICENSE` 从已安装的
+  `@kyf-eng/dsh-threads@0.2.0` 包里逐字节复制（1060 字节，sha256 `4c80378d…`，与上游仓库根目录那份一致），
+  `vendor/dsh-threads/` 里**没有代码**，同目录一页 README 说明为什么只放许可。
+- **`package.json` 的 `description` 不动**：没有内嵌，所以「dsh-threads 可选」仍然准确；只有将来真改成
+  内嵌才需要一起改（已写进 `docs/vendoring-feasibility.md` §5）。
+- **测试**：仍是 **71** 条全绿 + `test/spec-check.mjs` 通过（本轮只改文档与 README，不动代码路径）。
+
 ## 0.4.3 — 2026-11-19
 
 **只改描述，没有代码变化。** 把 `package.json` 的 `description` 换成与 README / GitHub About 一致的说法。

@@ -32,10 +32,15 @@ window.__ModuleLoader__.load({
     const ROUTE = "/project-hub/board";
     const FOLDERS_ROUTE = "/project-hub/folders";
     const SETTINGS_ROUTE = "/project-hub/settings";
+    const THREADS_INSTALL_ROUTE = "/project-hub/threads-install";
     const TAB_ID = "project-hub";
     const TAB_KIND = "project-hub";
     const TAB_ICON = "▤";
     const SETTINGS_SECTION_ID = "project-folders";
+    /** shell.overlay id; prefixed so it can never collide with another bundle. */
+    const OVERLAY_ID = "project-hub-folders";
+    /** The dsh-threads release this plugin was verified against (host: src/threads-probe.js). */
+    const THREADS_BASELINE = "0.2.0";
     /** Marks a button this plugin injected into foreign DOM; also the idempotency check. */
     const INJECT_ATTR = "data-project-hub-more";
     /** Locale namespace registered with the DSH locale service. */
@@ -69,6 +74,27 @@ window.__ModuleLoader__.load({
         "board.loading": "读取中…",
         "board.failed": "读取失败：{error}",
         "board.empty": "还没有 dsh-threads 项目",
+        "board.noThreads.title": "未检测到 @kyf-eng/dsh-threads",
+        "board.noThreads.body": "讨论串和任务由 dsh-threads 提供：装上它，这里才会显示讨论串、任务和项目卡片。",
+        "board.noThreads.works": "现在就能用：知识库（kb_*）、上下文简报（context_brief 或 /hub brief）、项目文件夹与辅助文件夹挂载、/hub 命令。",
+        "board.noThreads.hint": "安装：在 DSH 的插件市场里搜索 @kyf-eng/dsh-threads 安装，然后完全退出 DSH 再启动。",
+        "board.noThreads.leftover": "磁盘上还有 {count} 条它留下的项目记录，看板先不显示；装回 dsh-threads 后它们会重新出现。",
+        "board.install.button": "一键安装 dsh-threads（钉版 {tag}）",
+        "board.install.confirm": "确认安装：会写入本机 profile「{profile}」，由 DSH 自己完成安装与失败回滚",
+        "board.install.enableButton": "包已经在了，一键启用",
+        "board.install.running": "安装中…（可能要几十秒，别关页面）",
+        "board.install.applied": "装好了：dsh-threads 已加载，看板马上刷新。",
+        "board.install.restart": "已写入 profile，DSH 需要重启一次才生效。",
+        "board.install.skip": "已经装过 dsh-threads 了，跳过这一步。",
+        "board.install.failed": "安装没成功：{error}",
+        "board.install.buildBlocked": "pnpm 拦下了安装脚本 {list}：到 profile 的 pnpm-workspace.yaml 里 allowBuilds 放行，再点一次。",
+        "board.install.pnpmMissing": "这台机器找不到 pnpm：先装 pnpm，再点一次。",
+        "board.install.manual": "也可以手动装：{command}",
+        "board.install.manualMarket": "这个 profile（桌面版）只能从 DSH 的插件市场装，或点上面的按钮。",
+        "board.install.copy": "复制安装命令",
+        "board.install.copied": "已复制",
+        "board.install.configured": "profile 里已经配置好了，重启 DSH 后生效。",
+        "board.versionWarn": "已安装的 dsh-threads 是 {version}；本插件只在 {baseline} 上验证过，行为可能不同（不阻断使用）。",
         "board.section.others": "其他项目 · {count}",
         "board.section.all": "项目 · {count}",
         "board.expand": "展开",
@@ -168,6 +194,27 @@ window.__ModuleLoader__.load({
         "board.loading": "Loading…",
         "board.failed": "Could not load: {error}",
         "board.empty": "No dsh-threads projects yet",
+        "board.noThreads.title": "@kyf-eng/dsh-threads not detected",
+        "board.noThreads.body": "Threads and tasks come from dsh-threads: install it and this page shows your threads, tasks and project cards.",
+        "board.noThreads.works": "Works right now: the knowledge base (kb_*), the context brief (context_brief or /hub brief), project folders and extra-folder mounts, and the /hub command.",
+        "board.noThreads.hint": "To install: search @kyf-eng/dsh-threads in the DSH plugin market, install it, then quit DSH completely and start it again.",
+        "board.noThreads.leftover": "{count} project records it left on disk are not shown on the board; they reappear once dsh-threads is installed again.",
+        "board.install.button": "Install dsh-threads (pinned {tag})",
+        "board.install.confirm": "Confirm: writes into this machine's profile \"{profile}\"; DSH runs the install and rolls it back if it fails",
+        "board.install.enableButton": "The package is here — enable it",
+        "board.install.running": "Installing… (may take a while; keep this page open)",
+        "board.install.applied": "Installed: dsh-threads is live, refreshing the board.",
+        "board.install.restart": "Saved to the profile; DSH has to restart once to apply it.",
+        "board.install.skip": "dsh-threads is already installed — nothing to do.",
+        "board.install.failed": "Install did not finish: {error}",
+        "board.install.buildBlocked": "pnpm blocked the install scripts {list}: allow them under allowBuilds in the profile's pnpm-workspace.yaml, then click again.",
+        "board.install.pnpmMissing": "pnpm is not available on this machine: install pnpm, then click again.",
+        "board.install.manual": "Or install it by hand: {command}",
+        "board.install.manualMarket": "This profile (Desktop) can only be installed from DSH's plugin market, or with the button above.",
+        "board.install.copy": "Copy install command",
+        "board.install.copied": "Copied",
+        "board.install.configured": "The profile is already configured; restart DSH to apply it.",
+        "board.versionWarn": "Installed dsh-threads is {version}; this plugin was verified on {baseline} only, so behaviour may differ (nothing is blocked).",
         "board.section.others": "Other projects · {count}",
         "board.section.all": "Projects · {count}",
         "board.expand": "Expand",
@@ -513,7 +560,108 @@ window.__ModuleLoader__.load({
     }
 
     function emptyBoard() {
-      return { projects: [], workspaces: [], currentProjectId: null, sandbox: { available: false } };
+      // `threads: null` means "the host did not say" — the shell must not claim
+      // dsh-threads is missing before the first snapshot arrives. `install` is the
+      // same kind of unknown: null means no opinion, so no button is drawn.
+      return { projects: [], workspaces: [], currentProjectId: null, sandbox: { available: false }, threads: null, install: null };
+    }
+
+    /**
+     * What the "dsh-threads is missing" notice should offer.
+     *
+     * The host decides (src/threads-install.js) and the panel only draws it: three
+     * modes, and a click is possible only when DSH's plugin manager is reachable
+     * and work is left. `command` is the terminal fallback and is deliberately
+     * null on Desktop, whose profile the installed CLI refuses to manage — there
+     * the market or the button are the only paths, and the copy button is not
+     * offered at all instead of offering a command that cannot work.
+     */
+    function installView(install) {
+      const block = install !== null && typeof install === "object" ? install : null;
+      if (block === null) {
+        return { known: false, mode: null, available: false, canClick: false, needsEnable: false, command: null, profile: null, tag: null };
+      }
+      const mode = block.mode === "install" || block.mode === "enable" || block.mode === "done" ? block.mode : null;
+      return {
+        known: mode !== null,
+        mode,
+        available: block.available === true,
+        canClick: mode !== null && mode !== "done" && block.available === true,
+        needsEnable: mode === "enable",
+        command: typeof block.command === "string" && block.command.length > 0 ? block.command : null,
+        profile: typeof block.profile === "string" && block.profile.length > 0 ? block.profile : null,
+        tag: typeof block.tag === "string" && block.tag.length > 0 ? block.tag : null
+      };
+    }
+
+    /**
+     * One line for a failed install. The two failures a user can actually act on
+     * get their own sentence; everything else shows DSH's own message, which is
+     * already specific ("pnpm exited 1", "incompatible DSH version", ...).
+     */
+    function installFailureText(t, outcome) {
+      const kind = typeof outcome?.kind === "string" ? outcome.kind : "";
+      if (kind === "build-blocked") {
+        const list = Array.isArray(outcome?.pendingBuilds) ? outcome.pendingBuilds.join(", ") : "";
+        return t("board.install.buildBlocked", { list: list.length > 0 ? list : "?" });
+      }
+      if (kind === "pnpm-missing") return t("board.install.pnpmMissing");
+      const message = typeof outcome?.message === "string" && outcome.message.length > 0 ? outcome.message : "";
+      const code = typeof outcome?.code === "string" && outcome.code.length > 0 ? outcome.code : "";
+      return t("board.install.failed", { error: message.length > 0 ? message : code.length > 0 ? code : "unknown" });
+    }
+
+    /** POST the one install. `ok: false` is an answer (with a code), not a transport error. */
+    function postThreadsInstall() {
+      return fetch(THREADS_INSTALL_ROUTE, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-project-hub": "1" },
+        body: "{}"
+      })
+        .then((response) => response.json())
+        .then((json) => {
+          if (json === null || typeof json !== "object") throw new Error("install route returned nothing");
+          return json;
+        });
+    }
+
+    /**
+     * The version remark, or null when there is nothing honest to say.
+     *
+     * Only a version the host actually read counts: `version === null` means
+     * "could not tell", and guessing there would put a scary line above a board
+     * that works. A different version is a heads-up, never a refusal — the board
+     * renders underneath it as usual.
+     */
+    function threadsVersionWarning(threads) {
+      if (threads === null || typeof threads !== "object") return null;
+      if (threads.installed !== true) return null;
+      const version = typeof threads.version === "string" && threads.version.length > 0 ? threads.version : null;
+      if (version === null || version === THREADS_BASELINE) return null;
+      return version;
+    }
+
+    /**
+     * Which of three board states a snapshot is in.
+     *
+     * "no-threads"  dsh-threads is not installed in this host process. The plain
+     *               "no projects yet" line would be a lie here: the user has
+     *               nothing to create, the provider is simply absent.
+     * "no-projects" dsh-threads is installed and no project exists yet — the one
+     *               state where "no dsh-threads projects yet" is accurate.
+     * "board"       render the normal cards.
+     *
+     * A host that reports no `threads` field (an older build, or the first
+     * snapshot) falls back to counting projects, so the panel never announces
+     * "not installed" without evidence.
+     */
+    function boardState(data) {
+      const projects = data !== null && typeof data === "object" && Array.isArray(data.projects) ? data.projects.length : 0;
+      const threads = data !== null && typeof data === "object" ? data.threads : null;
+      const installed =
+        threads !== null && typeof threads === "object" && typeof threads.installed === "boolean" ? threads.installed : null;
+      if (installed === false) return "no-threads";
+      return projects > 0 ? "board" : "no-projects";
     }
 
     /**
@@ -542,7 +690,12 @@ window.__ModuleLoader__.load({
             projects: Array.isArray(json.projects) ? json.projects : [],
             workspaces: Array.isArray(json.workspaces) ? json.workspaces : [],
             currentProjectId: typeof json.currentProjectId === "string" ? json.currentProjectId : null,
-            sandbox: json.sandbox && typeof json.sandbox === "object" ? json.sandbox : { available: false }
+            sandbox: json.sandbox && typeof json.sandbox === "object" ? json.sandbox : { available: false },
+            // Whether the optional provider is installed; null when the host did
+            // not say (boardState() then decides from the project count alone).
+            threads: json.threads && typeof json.threads === "object" ? json.threads : null,
+            // The optional second install: what the missing-provider notice offers.
+            install: json.install && typeof json.install === "object" ? json.install : null
           };
           boardCache.data = data;
           boardCache.at = Date.now();
@@ -998,6 +1151,20 @@ window.__ModuleLoader__.load({
       taskSubject: { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
       subLabel: { fontSize: 11, opacity: 0.5, margin: "12px 0 4px", letterSpacing: "0.02em" },
       emptyLine: { fontSize: 12, opacity: 0.42, padding: "2px " + SPACE + "px" },
+      // The "provider missing" notice: a block, not a one-line empty state, because
+      // it has to say what still works and how to fix it.
+      notice: {
+        margin: "8px 0 4px",
+        padding: "10px 12px",
+        border: "1px solid " + BORDER_STRONG,
+        borderLeft: "3px solid #E08A2E",
+        borderRadius: 6,
+        fontSize: 12,
+        lineHeight: 1.6
+      },
+      noticeTitle: { fontWeight: 600, marginBottom: 4 },
+      noticeBody: { opacity: 0.78 },
+      noticeHint: { opacity: 0.6, fontSize: 11, marginTop: 6 },
       input: {
         flex: "1 1 auto",
         minWidth: 0,
@@ -2009,6 +2176,127 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /**
+     * The "dsh-threads is not installed" notice (panel state one of three).
+     *
+     * It replaces the empty line, never the whole page: the ⚙ settings, the
+     * workspace list on the settings page and every `/hub` command keep working
+     * without the provider, and the note says so instead of hiding it.
+     */
+    function NoThreadsNotice(props) {
+      const t = props.t;
+      const leftover = Number(props.projects) > 0 ? Math.trunc(Number(props.projects)) : 0;
+      const view = installView(props.install);
+      // idle -> confirm (a write into the user's profile deserves one) -> running -> done|failed.
+      const [phase, setPhase] = React.useState("idle");
+      const [outcome, setOutcome] = React.useState(null);
+      const [copied, setCopied] = React.useState(false);
+      React.useEffect(() => {
+        if (!copied) return undefined;
+        const timer = setTimeout(() => setCopied(false), 1200);
+        return () => clearTimeout(timer);
+      }, [copied]);
+
+      const run = () => {
+        setPhase("running");
+        postThreadsInstall().then(
+          (result) => {
+            setOutcome(result);
+            setPhase(result?.ok === true ? "done" : "failed");
+            // Refresh now for the restart case, and once more for the live one: the
+            // provider's domain handle appears on the next sweep, not on the install.
+            if (typeof props.onChanged === "function") props.onChanged();
+            setTimeout(() => {
+              if (typeof props.onChanged === "function") props.onChanged();
+            }, 1500);
+          },
+          (error) => {
+            setOutcome({ ok: false, code: "request-failed", message: messageOf(error) });
+            setPhase("failed");
+          }
+        );
+      };
+
+      const copy = () => {
+        if (view.command === null) return;
+        try {
+          const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
+          if (clipboard && typeof clipboard.writeText === "function") {
+            clipboard.writeText(view.command).then(() => setCopied(true), () => setCopied(false));
+            return;
+          }
+        } catch (error) {
+          warn("clipboard unavailable", error);
+        }
+        setCopied(false);
+      };
+
+      // no-api is not a failure with an error message: this host simply has no
+      // plugin manager, and the manual path below is the whole answer.
+      const status =
+        phase === "done" && outcome?.ok === true
+          ? outcome.restartRequired === true
+            ? t("board.install.restart")
+            : outcome.action === "skip"
+              ? t("board.install.skip")
+              : t("board.install.applied")
+          : phase === "failed" && outcome?.code !== "no-api"
+            ? installFailureText(t, outcome)
+            : null;
+
+      const label =
+        phase === "confirm"
+          ? t("board.install.confirm", { profile: view.profile ?? "?" })
+          : view.needsEnable
+            ? t("board.install.enableButton")
+            : t("board.install.button", { tag: view.tag ?? "" });
+      const copyLabel = copied ? t("board.install.copied") : t("board.install.copy");
+
+      return h(
+        "div",
+        { style: S.notice, role: "note" },
+        h("div", { style: S.noticeTitle }, t("board.noThreads.title")),
+        h("div", { style: S.noticeBody }, t("board.noThreads.body")),
+        h("div", { style: S.noticeBody }, t("board.noThreads.works")),
+        // The provider is configured but not loaded: nothing to install, one restart.
+        view.mode === "done" ? h("div", { style: S.noticeHint }, t("board.install.configured")) : null,
+        view.canClick
+          ? h(
+              "div",
+              { style: { marginTop: 10 } },
+              h(
+                "button",
+                {
+                  type: "button",
+                  style: S.button,
+                  disabled: phase === "running",
+                  onClick: () => {
+                    if (phase === "running") return;
+                    if (phase === "confirm") run();
+                    else setPhase("confirm");
+                  }
+                },
+                phase === "running" ? t("board.install.running") : label
+              )
+            )
+          : null,
+        status === null ? null : h("div", { style: S.noticeBody }, status),
+        // The fallback that always works: the exact pinned command on CLI profiles,
+        // and on Desktop the market — the installed CLI refuses that profile.
+        view.command !== null
+          ? h(
+              "div",
+              { style: S.noticeHint },
+              t("board.install.manual", { command: view.command }),
+              h("button", { type: "button", style: S.ghost, onClick: copy }, copyLabel)
+            )
+          : view.profile === "desktop"
+            ? h("div", { style: S.noticeHint }, t("board.install.manualMarket"))
+            : h("div", { style: S.noticeHint }, t("board.noThreads.hint")),
+        leftover > 0 ? h("div", { style: S.noticeHint }, t("board.noThreads.leftover", { count: leftover })) : null
+      );
+    }
+
     // ---------- project board tab ----------
     function BoardTab() {
       const t = useT();
@@ -2019,6 +2307,9 @@ window.__ModuleLoader__.load({
       const data = board.data;
       const grouped = sortProjects(data.projects, data.currentProjectId, settings.sort);
       const total = data.projects.length;
+      // Three states, not two: see boardState(). Loading and error keep priority.
+      const state = boardState(data);
+      const versionWarning = threadsVersionWarning(data.threads);
       const now = Date.now();
 
       const sectionLabel =
@@ -2053,9 +2344,24 @@ window.__ModuleLoader__.load({
           "div",
           { style: S.body },
           board.error !== null ? h("div", { style: S.error }, t("board.failed", { error: board.error })) : null,
+          versionWarning === null
+            ? null
+            : h("div", { style: S.warn }, t("board.versionWarn", { version: versionWarning, baseline: THREADS_BASELINE })),
           board.loading && total === 0 ? h("div", { style: S.emptyLine }, t("board.loading")) : null,
-          !board.loading && board.error === null && total === 0 ? h("div", { style: S.emptyLine }, t("board.empty")) : null,
-          grouped.current !== null
+          !board.loading && board.error === null && state === "no-threads"
+            ? h(NoThreadsNotice, {
+                t,
+                projects: data.threads === null ? 0 : data.threads.projects,
+                // Whether one click can install the provider, and what to paste
+                // instead when this host cannot (src/threads-install.js).
+                install: data.install,
+                onChanged: board.refresh
+              })
+            : null,
+          !board.loading && board.error === null && state === "no-projects"
+            ? h("div", { style: S.emptyLine }, t("board.empty"))
+            : null,
+          state === "board" && grouped.current !== null
             ? h(ProjectCard, {
                 project: grouped.current,
                 current: true,
@@ -2066,8 +2372,8 @@ window.__ModuleLoader__.load({
                 onChanged: board.refresh
               })
             : null,
-          total > 0 ? h(SectionBar, { label: sectionLabel }) : null,
-          grouped.others.map((project, index) =>
+          state === "board" && total > 0 ? h(SectionBar, { label: sectionLabel }) : null,
+          (state === "board" ? grouped.others : []).map((project, index) =>
             h(ProjectCard, {
               key: project.id,
               project,
@@ -2747,7 +3053,7 @@ window.__ModuleLoader__.load({
           )
         );
         slots.inject("shell.overlay", () =>
-          slots.register({ name: "shell.overlay", id: "project-hub-folders", order: 40 }, Overlay)
+          slots.register({ name: "shell.overlay", id: OVERLAY_ID, order: 40 }, Overlay)
         );
       } catch (error) {
         warn("the board surfaces did not mount", error);
@@ -2805,13 +3111,20 @@ window.__ModuleLoader__.load({
         langStore,
         dialogStore,
         emptyBoard,
+        boardState,
+        threadsVersionWarning,
+        installView,
+        installFailureText,
+        THREADS_BASELINE,
         pickFolderFrom,
         pickerAvailableFrom,
         pickFolder,
         pickerAvailable,
         INJECT_ATTR,
         TAB_ID,
-        SETTINGS_SECTION_ID
+        OVERLAY_ID,
+        SETTINGS_SECTION_ID,
+        NS
       }
     };
   }

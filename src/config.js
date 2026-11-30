@@ -4,6 +4,9 @@ export const DEFAULTS = {
   dataDir: "",
   /** dsh-threads storage file, read only, to learn which sessions belong to which project. */
   threadsStorage: "",
+  /** Profile root used to read which dsh-threads version is installed (the panel only
+   * warns when it differs from the verified baseline). Empty = ~/.dsh/profiles. */
+  threadsProfilesDir: "",
   /** DSH workspace storage file, written only when switching a project's main folder.
    * Empty = workspace.json next to threadsStorage. */
   workspaceStorage: "",

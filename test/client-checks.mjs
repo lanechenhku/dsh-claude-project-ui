@@ -182,9 +182,148 @@ function makeFakeContext() {
 export async function runClientChecks(check, clientPath) {
   const plugin = await loadClient(clientPath);
   const helpers = plugin.__test;
-  const { MESSAGES, translate, normalizeLang, sortProjects, relativeTime, findProjectByFolder, toneOf, threadCode, taskStatus, createThreadsInjector, langStore, dialogStore, emptyBoard } = helpers;
+  const { MESSAGES, translate, normalizeLang, sortProjects, relativeTime, findProjectByFolder, toneOf, threadCode, taskStatus, createThreadsInjector, langStore, dialogStore, emptyBoard, boardState } = helpers;
+  const { TAB_ID, OVERLAY_ID, SETTINGS_SECTION_ID, NS, threadsVersionWarning, THREADS_BASELINE } = helpers;
   const { resolveLanguage, normalizeClientSettings, sameSettings, SETTINGS_DEFAULTS, settingsStore, panelStore } = helpers;
   const { pickFolderFrom, pickerAvailableFrom, pickerAvailable } = helpers;
+
+  check("install: the notice offers a click only when a click can work", () => {
+    const { installView } = helpers;
+    // No payload (older host / first snapshot): no button, no copy fallback.
+    const unknown = installView(null);
+    if (unknown.known || unknown.canClick || unknown.command !== null) throw new Error("a missing payload must offer nothing");
+    // A CLI profile: the button, and the pinned command to copy as fallback.
+    const api = installView({
+      mode: "install",
+      available: true,
+      command: "dsh plugin --profile web add 'github:lanechenhku/dsh-threads#v0.2.0-baseline'",
+      profile: "web",
+      tag: "v0.2.0-baseline"
+    });
+    if (!api.canClick || api.needsEnable) throw new Error("a reachable plugin manager must offer the install click");
+    if (!String(api.command).includes("v0.2.0-baseline")) throw new Error("the fallback command must pin the fork tag");
+    // Desktop: DSH's CLI refuses that profile, so no command is offered at all.
+    const desktop = installView({ mode: "install", available: true, command: null, profile: "desktop" });
+    if (desktop.command !== null) throw new Error("Desktop must not offer a command its CLI rejects");
+    // The package is saved but not selected: the click enables, it does not install.
+    const enable = installView({ mode: "enable", available: true, command: null, profile: "web" });
+    if (!enable.needsEnable || !enable.canClick) throw new Error("a saved-but-unselected bundle must offer enable");
+    // Configured and selected: nothing to click, one restart to say.
+    const done = installView({ mode: "done", available: false, command: null, profile: "web" });
+    if (done.canClick || done.mode !== "done") throw new Error("an installed bundle must not offer a click");
+    // No plugin manager on this host: no click, but the manual path stays.
+    const manual = installView({ mode: "install", available: false, command: "dsh plugin --profile web add 'x'", profile: "web" });
+    if (manual.canClick || manual.command === null) throw new Error("no plugin manager must fall back to the command");
+  });
+
+  check("install: a failure says what the user can do, in both languages", () => {
+    const { installFailureText } = helpers;
+    for (const [lang, table] of Object.entries(MESSAGES)) {
+      for (const key of ["board.install.button", "board.install.confirm", "board.install.enableButton", "board.install.running",
+        "board.install.applied", "board.install.restart", "board.install.skip", "board.install.failed", "board.install.buildBlocked",
+        "board.install.pnpmMissing", "board.install.manual", "board.install.manualMarket", "board.install.copy", "board.install.copied",
+        "board.install.configured"]) {
+        if (typeof table[key] !== "string" || table[key].length === 0) throw new Error(lang + " is missing " + key);
+      }
+      // A blocked build script names the packages: that is the actionable failure.
+      const blocked = installFailureText(translate.bind(null, lang), {
+        ok: false,
+        kind: "build-blocked",
+        pendingBuilds: ["esbuild", "protobufjs"]
+      });
+      if (!blocked.includes("esbuild")) throw new Error(lang + " did not name the blocked build: " + blocked);
+      // No pnpm at all has its own sentence, not the generic one.
+      const noPnpm = installFailureText(translate.bind(null, lang), { ok: false, kind: "pnpm-missing" });
+      if (noPnpm !== translate(lang, "board.install.pnpmMissing")) throw new Error(lang + " lost the pnpm-missing sentence");
+      // Anything else shows DSH's own message instead of swallowing it.
+      const other = installFailureText(translate.bind(null, lang), { ok: false, code: "incompatible-version", message: "needs DSH >=0.3" });
+      if (!other.includes("needs DSH >=0.3")) throw new Error(lang + " dropped the host's message: " + other);
+      // An answer with no message still says something (the code).
+      const bare = installFailureText(translate.bind(null, lang), { ok: false, code: "no-api" });
+      if (!bare.includes("no-api")) throw new Error(lang + " lost the code: " + bare);
+    }
+  });
+
+  check("board: three states, never fewer", () => {
+    const project = { id: "p", title: "P", folder: "/tmp/p", threads: [], tasks: [] };
+    // Not installed: the panel must not claim "no projects yet" — there is
+    // nothing the user could create, the provider is absent.
+    if (boardState({ projects: [], threads: { installed: false, signals: {}, projects: 0 } }) !== "no-threads") {
+      throw new Error("missing dsh-threads must read as no-threads");
+    }
+    // Installed, nothing created yet: the old empty line is the accurate copy.
+    if (boardState({ projects: [], threads: { installed: true, signals: {}, projects: 0 } }) !== "no-projects") {
+      throw new Error("installed with no projects must read as no-projects");
+    }
+    if (boardState({ projects: [project], threads: { installed: true, signals: {}, projects: 1 } }) !== "board") {
+      throw new Error("installed with projects must read as board");
+    }
+    // Leftover records without the provider: the notice wins, the cards do not
+    // render underneath it (the stale file must not look like a live board).
+    if (boardState({ projects: [project], threads: { installed: false, signals: {}, projects: 1 } }) !== "no-threads") {
+      throw new Error("leftover projects must not render as a live board");
+    }
+    // A host that does not report the flag (older build / first snapshot) counts
+    // projects instead of announcing "not installed" without evidence.
+    if (boardState({ projects: [project] }) !== "board") throw new Error("no flag + projects must read as board");
+    if (boardState({ projects: [] }) !== "no-projects") throw new Error("no flag + no projects must read as no-projects");
+    if (boardState(emptyBoard()) !== "no-projects") throw new Error("the pre-load snapshot must not claim no-threads");
+    for (const [lang, table] of Object.entries(MESSAGES)) {
+      for (const key of ["board.noThreads.title", "board.noThreads.body", "board.noThreads.works", "board.noThreads.hint", "board.noThreads.leftover"]) {
+        if (typeof table[key] !== "string") throw new Error(lang + " is missing " + key);
+      }
+    }
+  });
+
+  check("board: an unverified dsh-threads version is a heads-up, never a refusal", () => {
+    if (THREADS_BASELINE !== "0.2.0") throw new Error("the verified baseline moved: " + THREADS_BASELINE);
+    // The verified release: nothing to say.
+    if (threadsVersionWarning({ installed: true, version: "0.2.0" }) !== null) throw new Error("the baseline must stay quiet");
+    // Another release: say which one, do not block.
+    if (threadsVersionWarning({ installed: true, version: "0.3.0" }) !== "0.3.0") throw new Error("a different version must be named");
+    // An unreadable version is not an opinion: no remark, no guess.
+    if (threadsVersionWarning({ installed: true, version: null }) !== null) throw new Error("an unknown version must stay quiet");
+    if (threadsVersionWarning({ installed: true }) !== null) throw new Error("a missing version must stay quiet");
+    if (threadsVersionWarning({ installed: false, version: "0.3.0" }) !== null) throw new Error("not installed is the other state");
+    if (threadsVersionWarning(null) !== null) throw new Error("no payload must stay quiet");
+    // The key the remark uses exists in both tables.
+    for (const [lang, table] of Object.entries(MESSAGES)) {
+      if (typeof table["board.versionWarn"] !== "string") throw new Error(lang + " is missing board.versionWarn");
+      const rendered = translate(lang, "board.versionWarn", { version: "0.3.0", baseline: THREADS_BASELINE });
+      if (!rendered.includes("0.3.0") || !rendered.includes("0.2.0")) throw new Error(lang + " does not name both versions: " + rendered);
+    }
+  });
+
+  check("slots: our ids never collide with dsh-threads' own registrations", () => {
+    // Upstream values read from @kyf-eng/dsh-threads@0.2.0 dist/client.js:
+    //   sidebar.right.pane.tab key  "@kyf-eng/dsh-threads" / "@kyf-eng/dsh-threads/chat"
+    //   conversation.session.header.actions id "dsh-threads"
+    //   shell.overlay id "dsh-threads-sidebar-projects"
+    //   sidebar.panellist id "dsh-threads-projects"
+    //   locale namespace "dshThreads"
+    // Both plugins inject into the same slots; distinct keys/ids mean both render
+    // once instead of one overwriting the other.
+    const upstream = new Set([
+      "dsh-threads",
+      "@kyf-eng/dsh-threads",
+      "@kyf-eng/dsh-threads/chat",
+      "dsh-threads-sidebar-projects",
+      "dsh-threads-projects",
+      "dshThreads"
+    ]);
+    for (const [name, value] of [
+      ["TAB_ID", TAB_ID],
+      ["OVERLAY_ID", OVERLAY_ID],
+      ["SETTINGS_SECTION_ID", SETTINGS_SECTION_ID],
+      ["NS", NS]
+    ]) {
+      if (upstream.has(value)) throw new Error(name + " collides with dsh-threads: " + value);
+    }
+    // Everything we register lives under our own prefix.
+    for (const value of [TAB_ID, OVERLAY_ID, SETTINGS_SECTION_ID, NS]) {
+      if (!String(value).startsWith("project-")) throw new Error("unprefixed id: " + value);
+    }
+  });
 
   check("i18n: both dictionaries carry every key, with no empty value", () => {
     const zh = Object.keys(MESSAGES.zh).sort();

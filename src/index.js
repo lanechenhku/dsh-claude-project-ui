@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { resolveConfig } from "./config.js";
@@ -27,6 +27,8 @@ import { loadSettings, saveSettings } from "./settings.js";
 import { kbIndexText, loadKb, loadKbSync } from "./kb.js";
 import { boardContextText, boardView, convergeThreads, loadBoard, loadBoardSync } from "./board.js";
 import { digestText, eventsOf, loadNotes, loadNotesSync } from "./digest.js";
+import { probeThreads, profileInstallState, readInstalledVersion, threadsCapability } from "./threads-probe.js";
+import { installThreads, threadsInstallPlan } from "./threads-install.js";
 
 export const name = "dsh-claude-project-ui";
 // webServer is declared because Cordis refuses `ctx.get("webServer")` / `ctx.webServer`
@@ -85,6 +87,20 @@ function lookupService(scope, serviceName) {
   }
 }
 
+/**
+ * Cordis mixes its plugin registry into every context as a plain property, so
+ * this needs no `inject` entry and a host that does not expose it (tests, a
+ * foreign runtime) simply yields `undefined` instead of keeping the plugin
+ * pending.
+ */
+function lookupRegistry(scope) {
+  try {
+    return scope?.registry;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function apply(ctx, config) {
   breadcrumb("apply start");
   const resolved = resolveConfig(config);
@@ -103,7 +119,22 @@ export async function apply(ctx, config) {
     // The storage-domain facility (see src/mainfolder.js): a main-folder switch
     // must go through the domain handle dsh-threads and DSH already opened, or the
     // next write from either of them overwrites it. Absent => file fallback.
-    storageDomain: () => lookupService(ctx, "storageDomain")
+    storageDomain: () => lookupService(ctx, "storageDomain"),
+    // dsh-threads is optional: the panel must be able to say "not installed"
+    // instead of "no projects yet". Read lazily, on every snapshot, so a profile
+    // that installs or disables it needs no reload of this plugin (src/threads-probe.js).
+    threads: () =>
+      probeThreads({
+        storageDomain: lookupService(ctx, "storageDomain"),
+        registry: lookupRegistry(ctx)
+      }),
+    // The DSH plugin manager (@deepseek-ai/dsh-plugin-manager): the service the in-app
+    // plugin market and `dsh plugin add` both go through. Read lazily and never
+    // injected — a host without it (headless, an older DSH) must keep loading this
+    // plugin, and the panel shows the manual path instead of an install button.
+    pluginManager: () => lookupService(ctx, "pluginManager"),
+    // The running profile's directory and name: what the manager would write into.
+    profileContext: () => lookupService(ctx, "profileContext")
   };
 
   // Panel preferences (this plugin's own file, never dsh-threads' storage). The
@@ -138,6 +169,7 @@ export async function apply(ctx, config) {
   const BOARD_ROUTE = "/project-hub/board";
   const FOLDERS_ROUTE = "/project-hub/folders";
   const SETTINGS_ROUTE = "/project-hub/settings";
+  const THREADS_INSTALL_ROUTE = "/project-hub/threads-install";
   const readBody = (req) =>
     new Promise((resolve, reject) => {
       let size = 0;
@@ -157,6 +189,25 @@ export async function apply(ctx, config) {
 
   const workspaceFile = () =>
     resolved.workspaceStorage.trim().length > 0 ? resolved.workspaceStorage : defaultWorkspaceStorage(registry.path);
+  /**
+   * What the panel's install button would do (src/threads-install.js).
+   *
+   * Computed on every snapshot and on every install response: the profile
+   * manifest changes under us, and a cached answer would either hide the button
+   * after a successful install or show it again after a manual one.
+   */
+  const threadsInstallSnapshot = () => {
+    const profile = runtime.profileContext();
+    return threadsInstallPlan({
+      manager: runtime.pluginManager(),
+      profile: typeof profile?.name === "string" ? profile.name : "",
+      ...profileInstallState(typeof profile?.dir === "string" ? profile.dir : "")
+    });
+  };
+
+  /** One POST per install; a second click while pnpm runs is a duplicate, not a retry. */
+  let installInFlight = false;
+
   /** The whole panel's data, plus which project the requesting session belongs to. */
   const boardSnapshot = async (sessionId) => {
     const projects = await registry.projects();
@@ -207,14 +258,31 @@ export async function apply(ctx, config) {
       await listWorkspaces(workspaceFile()),
       out.map((project) => ({ ...project, extraFolderCount: project.extraFolders.length }))
     );
+    // Whether the optional board provider is here at all. Three panel states hang
+    // off this (see boardState() in src/client.js): "dsh-threads missing",
+    // "installed but no projects", "normal board". A host without dsh-threads
+    // still gets projects/settings/workspaces — nothing else in this route reads it.
+    // Which release is installed, best effort: only the profile running this
+    // plugin is considered, and an unreadable answer stays null (no remark).
+    const installedVersion = readInstalledVersion({ profilesDir: resolved.threadsProfilesDir.trim() });
+    const threads = threadsCapability(runtime.threads(), {
+      projects: out.length,
+      // Corroboration only, never a signal: the file also survives an uninstall.
+      storageFile: existsSync(registry.path),
+      version: installedVersion.version
+    });
     return {
       projects: out,
       workspaces,
       currentProjectId,
+      threads,
       // The panel renders itself from these, so a toggle takes effect on the very
       // next snapshot without a restart.
       settings: currentPreferences(),
-      sandbox: { available: runtime.sandboxAvailable() }
+      sandbox: { available: runtime.sandboxAvailable() },
+      // The optional second install: what a click would do, and what to paste
+      // instead when this host cannot do it (src/threads-install.js).
+      install: threadsInstallSnapshot()
     };
   };
 
@@ -424,6 +492,81 @@ export async function apply(ctx, config) {
   } catch (error) {
     warn("cannot register the settings route: " + String(error));
     breadcrumb("settings route failed: " + String(error));
+  }
+
+  // ---- the optional second install: one click installs/enables dsh-threads ----
+  //
+  // This is the whole point of src/threads-install.js: the same Cordis service the
+  // in-app plugin market uses, called from our own panel, so a user who installed
+  // only this package can get the provider without leaving the page. Nothing here
+  // writes the profile: DSH's installBundle does the pnpm add, appends
+  // dsh.profile.bundles, reloads through HMR, and restores package.json +
+  // pnpm-lock.yaml if the run fails.
+  try {
+    const webServer = ctx.webServer;
+    if (webServer !== undefined && webServer !== null && typeof webServer.register === "function") {
+      const off = webServer.register({
+        kind: "exact",
+        path: THREADS_INSTALL_ROUTE,
+        handler: async (req, res) => {
+          const reply = (status, payload) => {
+            res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify(payload));
+          };
+          try {
+            if (req.method !== "POST") return reply(405, { ok: false, code: "method", error: "只支持 POST" });
+            // Same non-simple-request guard as the other two write routes.
+            if (req.headers["x-project-hub"] !== "1") {
+              return reply(403, { ok: false, code: "header", error: "缺少 x-project-hub 请求头" });
+            }
+            await readBody(req);
+            if (installInFlight) {
+              return reply(409, { ok: false, code: "busy", error: "另一次安装正在进行", install: threadsInstallSnapshot() });
+            }
+            installInFlight = true;
+            let outcome;
+            try {
+              const profile = runtime.profileContext();
+              const dir = typeof profile?.dir === "string" ? profile.dir : "";
+              outcome = await installThreads({
+                manager: runtime.pluginManager(),
+                profile: typeof profile?.name === "string" ? profile.name : "",
+                state: profileInstallState(dir)
+              });
+            } finally {
+              installInFlight = false;
+            }
+            // The snapshot is recomputed here: the panel gets the new state with the
+            // answer instead of guessing it, and a manual install from the terminal
+            // shows up on the next click too.
+            const install = threadsInstallSnapshot();
+            if (outcome.code === "no-api") return reply(501, { ...outcome, install });
+            if (outcome.ok !== true) {
+              warn("threads install failed: " + String(outcome.code ?? "") + " " + String(outcome.message ?? ""));
+              return reply(400, { ...outcome, install });
+            }
+            info("threads install: " + outcome.action + " -> " + String(outcome.application ?? ""));
+            breadcrumb("threads install " + outcome.action + " " + String(outcome.application ?? ""));
+            // dsh-threads' own rows just started; the next sweep picks its domain
+            // handle up, so the board can show real projects without a reload.
+            try {
+              syncAll();
+            } catch {
+              // a failed sweep is not an install failure
+            }
+            return reply(200, { ...outcome, install });
+          } catch (error) {
+            reply(400, { ok: false, code: "operation-error", error: String(error?.message ?? error) });
+          }
+        }
+      });
+      if (typeof off === "function") ctx.effect?.(() => off, "dsh-claude-project-ui: threads install route");
+      info("dsh-threads install route at " + THREADS_INSTALL_ROUTE);
+      breadcrumb("threads install route at " + THREADS_INSTALL_ROUTE);
+    }
+  } catch (error) {
+    warn("cannot register the threads install route: " + String(error));
+    breadcrumb("threads install route failed: " + String(error));
   }
 
   /** sessionId -> { kb, board, digest, folders } prompt text, read synchronously by the host. */

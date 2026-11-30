@@ -151,6 +151,9 @@ const mainAgent = makeAgent("session-main");
 const threadAgent = makeAgent("session-t1");
 const outsideAgent = makeAgent("session-other");
 
+// Services a check can mount and unmount; the plugin reads them per request.
+const services = {};
+
 const ctx = {
   logger: { info: (message) => logs.push("info " + message), warn: (message) => logs.push("warn " + message) },
   // The web GUI provides this service; the fake captures the routes so a test
@@ -171,10 +174,43 @@ const ctx = {
     disposers.push(dispose);
     return () => {};
   },
-  commands: { register: (definition) => { commands.push(definition); return () => {}; } }
+  commands: { register: (definition) => { commands.push(definition); return () => {}; } },
+  // Optional Cordis services. The host reads them lazily, so a check can add or
+  // drop pluginManager / profileContext between requests — the one-click install
+  // must behave with the service present, absent, and failing.
+  get(name) {
+    return services[name];
+  },
+  // Cordis mixes its plugin registry into every context as a plain property. The
+  // fake carries a few runtime names, dsh-threads' among them, exactly as Cordis
+  // copies a plugin shape's `name` export — enough to exercise the panel's
+  // "is the optional provider installed" flag without the real plugin.
+  registry: {
+    values: () =>
+      [{ name: "dsh-claude-project-ui" }, { name: "dsh-threads" }, { name: undefined }][Symbol.iterator]()
+  }
 };
 
-await apply(ctx, { dataDir, threadsStorage: storage, workspaceStorage });
+// A fake profile root for the version probe: one profile that depends on this
+// plugin, lists it in dsh.profile.bundles, and has dsh-threads 0.2.0 installed.
+// The real ~/.dsh/profiles is never read by the tests.
+const profilesDir = join(tmp, "profiles");
+await mkdir(join(profilesDir, "linked", "node_modules", "@kyf-eng", "dsh-threads"), { recursive: true });
+await writeFile(
+  join(profilesDir, "linked", "package.json"),
+  JSON.stringify({
+    name: "dsh-profile-linked",
+    private: true,
+    dependencies: { "dsh-claude-project-ui": "link:/tmp/plugin", "@kyf-eng/dsh-threads": "0.2.0" },
+    dsh: { profile: { bundles: ["dsh-claude-project-ui", "@kyf-eng/dsh-threads"] } }
+  })
+);
+await writeFile(
+  join(profilesDir, "linked", "node_modules", "@kyf-eng", "dsh-threads", "package.json"),
+  JSON.stringify({ name: "@kyf-eng/dsh-threads", version: "0.2.0" })
+);
+
+await apply(ctx, { dataDir, threadsStorage: storage, workspaceStorage, threadsProfilesDir: profilesDir });
 await sleep(150);
 
 const failures = [];
@@ -774,6 +810,17 @@ check("board snapshot carries activity, workspaces and the asking session's proj
   // Newest of the project record and its threads.
   assert.ok(project.activity >= "2026-11-18T00:20:00.000Z", "activity ignored the threads: " + project.activity);
 
+  // dsh-threads is optional: the snapshot must say whether it is installed, so
+  // the panel can tell "not installed" from "installed, no projects yet" without
+  // guessing from the storage file.
+  assert.deepEqual(snapshot.json.threads, {
+    installed: true,
+    signals: { domain: false, runtime: true, storageFile: true },
+    projects: snapshot.json.projects.length,
+    version: "0.2.0",
+    verified: true
+  });
+
   // The settings page's second half: every workspace, joined to its project.
   const workspaces = snapshot.json.workspaces;
   assert.ok(Array.isArray(workspaces) && workspaces.length >= 3, "workspaces missing from the snapshot");
@@ -809,6 +856,143 @@ check("board snapshot carries activity, workspaces and the asking session's proj
   await route.handler(broken, res);
   assert.equal(res.status, 200);
   assert.equal(JSON.parse(res.text).currentProjectId, null);
+});
+
+await acheck("threads probe: two independent signals, either one is enough", async () => {
+  const { probeThreads, threadsCapability, THREADS_DOMAIN } = await import("../src/threads-probe.js");
+  const domainOnly = { get: (name) => (name === THREADS_DOMAIN ? { table: () => undefined } : undefined) };
+  const registryOnly = { values: () => [{ name: "other" }, { name: "dsh-threads" }][Symbol.iterator]() };
+  const bundleName = { values: () => [{ name: "@kyf-eng/dsh-threads" }][Symbol.iterator]() };
+
+  assert.equal(probeThreads({}).installed, false, "no sources must read as not installed");
+  assert.deepEqual(probeThreads({ storageDomain: domainOnly }), { domain: true, runtime: false, installed: true });
+  assert.deepEqual(probeThreads({ registry: registryOnly }), { domain: false, runtime: true, installed: true });
+  assert.equal(probeThreads({ registry: bundleName }).installed, true, "the package-name runtime must count");
+  assert.equal(probeThreads({ registry: { values: () => [][Symbol.iterator]() } }).installed, false);
+
+  // The storage file alone is never a signal: it also survives an uninstall.
+  assert.equal(probeThreads({}).installed, false, "a leftover file must not count as installed");
+
+  // A hostile or half-torn-down host reads as "not there", never throws: the
+  // panel route must stay up when someone else's service misbehaves.
+  const hostile = probeThreads({
+    storageDomain: { get() { throw new Error("boom"); } },
+    registry: { values() { throw new Error("boom"); } }
+  });
+  assert.deepEqual(hostile, { domain: false, runtime: false, installed: false });
+
+  // The payload the route ships: raw signals kept, projects counted separately.
+  assert.deepEqual(threadsCapability(probeThreads({}), { projects: 3, storageFile: true }), {
+    installed: false,
+    signals: { domain: false, runtime: false, storageFile: true },
+    projects: 3,
+    version: null,
+    verified: null
+  });
+  assert.deepEqual(threadsCapability(probeThreads({ registry: registryOnly }), { projects: -2 }), {
+    installed: true,
+    signals: { domain: false, runtime: true, storageFile: false },
+    projects: 0,
+    version: null,
+    verified: null
+  });
+  // A version the host read: only the baseline counts as verified, anything else
+  // is a heads-up the panel shows without blocking, and "unknown" stays unknown.
+  assert.deepEqual(threadsCapability(probeThreads({ registry: registryOnly }), { version: "0.2.0" }), {
+    installed: true,
+    signals: { domain: false, runtime: true, storageFile: false },
+    projects: 0,
+    version: "0.2.0",
+    verified: true
+  });
+  assert.deepEqual(threadsCapability(probeThreads({ registry: registryOnly }), { version: "0.3.0" }), {
+    installed: true,
+    signals: { domain: false, runtime: true, storageFile: false },
+    projects: 0,
+    version: "0.3.0",
+    verified: false
+  });
+});
+
+await acheck("version probe: only the running profile counts, and disagreement is 'unknown'", async () => {
+  const { readInstalledVersion } = await import("../src/threads-probe.js");
+  const plant = async (root, profile, { ours = true, version = "0.2.0" } = {}) => {
+    const dir = join(root, profile);
+    await mkdir(join(dir, "node_modules", "@kyf-eng", "dsh-threads"), { recursive: true });
+    const dependencies = { "@kyf-eng/dsh-threads": version === null ? "github:lanechenhku/dsh-threads#v0.2.0-baseline" : version };
+    if (ours) dependencies["dsh-claude-project-ui"] = "link:/tmp/plugin";
+    const bundles = ["@kyf-eng/dsh-threads", ...(ours ? ["dsh-claude-project-ui"] : [])];
+    await writeFile(join(dir, "package.json"), JSON.stringify({ name: profile, dependencies, dsh: { profile: { bundles } } }));
+    if (version !== null) {
+      await writeFile(
+        join(dir, "node_modules", "@kyf-eng", "dsh-threads", "package.json"),
+        JSON.stringify({ name: "@kyf-eng/dsh-threads", version })
+      );
+    }
+  };
+
+  // One profile that runs this plugin: its installed copy is the answer.
+  const single = join(tmp, "profiles-version-single");
+  await plant(single, "linked", { version: "0.2.0" });
+  assert.deepEqual(readInstalledVersion({ profilesDir: single }), { version: "0.2.0", profile: "linked" });
+
+  // A profile that has dsh-threads but not this plugin is not the running one.
+  const foreign = join(tmp, "profiles-version-foreign");
+  await plant(foreign, "cli", { ours: false, version: "0.9.9" });
+  assert.deepEqual(readInstalledVersion({ profilesDir: foreign }), { version: null, profile: null });
+
+  // Two of our profiles at different versions: "unknown" instead of a warning
+  // about whichever profile happened to sort first.
+  const clash = join(tmp, "profiles-version-clash");
+  await plant(clash, "a-linked", { version: "0.2.0" });
+  await plant(clash, "b-cli", { version: "0.3.0" });
+  assert.deepEqual(readInstalledVersion({ profilesDir: clash }), { version: null, profile: null });
+
+  // Declared but not installed (a broken/lockfile-only state): unknown, not 0.2.0.
+  const incomplete = join(tmp, "profiles-version-incomplete");
+  await plant(incomplete, "linked", { version: null });
+  assert.deepEqual(readInstalledVersion({ profilesDir: incomplete }), { version: null, profile: null });
+
+  // No profiles directory at all: unknown, and it must not throw.
+  assert.deepEqual(readInstalledVersion({ profilesDir: join(tmp, "no-such-profiles") }), { version: null, profile: null });
+});
+
+await acheck("host loads with no dsh-threads at all: no throw, no warning, routes intact", async () => {
+  // A profile that never installed the optional provider: no webServer, no
+  // storageDomain, no registry, no agents. Everything must still apply.
+  const bareLogs = [];
+  const bareCommands = [];
+  const bare = {
+    logger: { info: (message) => bareLogs.push("info " + message), warn: (message) => bareLogs.push("warn " + message) },
+    agents: { list: () => [] },
+    on: () => () => {},
+    effect: (factory) => {
+      const dispose = factory();
+      return () => {
+        if (typeof dispose === "function") dispose();
+      };
+    },
+    commands: { register: (definition) => { bareCommands.push(definition); return () => {}; } }
+  };
+  await apply(bare, { dataDir: join(tmp, "bare-data"), threadsStorage: join(tmp, "no-threads.json") });
+  const warnings = bareLogs.filter((line) => line.startsWith("warn "));
+  assert.deepEqual(warnings, [], "a host without dsh-threads logged warnings: " + warnings.join(" | "));
+  // /hub still registers, and its status command answers for a session in no project.
+  assert.equal(bareCommands.length, 1, "/hub did not register without dsh-threads");
+  const status = await bareCommands[0].handler({ agent: { id: "session-alone" }, rawInput: "status" });
+  assert.equal(status.kind, "error", "a session outside any project must be told so, not crash");
+});
+
+await acheck("bundle patch id is namespaced and cannot collide with dsh-threads", async () => {
+  const patch = await readFile(new URL("../cordis.patch.yml", import.meta.url), "utf8");
+  // No backslashes on purpose: indentation is plain spaces, and this check must
+  // not depend on how the file was escaped when it was written.
+  const ids = [...patch.matchAll(/^[ ]*-[ ]*id:[ ]*'?"?([A-Za-z0-9@/._-]+)/gm)].map((match) => match[1]);
+  // One entry, named after the package, so DSH also discovers the client half.
+  assert.deepEqual(ids, ["dsh-claude-project-ui"]);
+  // dsh-threads' own entry id is "dsh-threads": patch ids are global, so this
+  // assertion is the regression guard against renaming ours onto theirs.
+  assert.ok(!ids.includes("dsh-threads"), "our patch id collides with dsh-threads' entry id");
 });
 
 check("folders route moves a bare workspace and refuses one a project owns", async () => {
@@ -965,6 +1149,213 @@ check("settings: showing resolved threads is a host-side filter, not a client on
 
   // Back to the default so nothing downstream inherits the switch.
   await post({ showResolvedThreads: false });
+});
+
+// ---- the optional second install: one click through DSH's plugin manager ----
+//
+// The host must never write the profile itself (DSH's installBundle owns that
+// file and its rollback), so these checks only prove the contract with the
+// service: what it is called with, what an "already installed" profile skips,
+// and that every refusal is a JSON answer instead of a thrown route.
+
+const installProfileEmpty = join(tmp, "install-profile-empty");
+const installProfilePresent = join(tmp, "install-profile-present");
+const installProfileDependencyOnly = join(tmp, "install-profile-dependency-only");
+await mkdir(join(installProfileEmpty, "node_modules"), { recursive: true });
+await writeFile(
+  join(installProfileEmpty, "package.json"),
+  JSON.stringify({ name: "dsh-profile-install", private: true, dependencies: {}, dsh: { profile: { bundles: [] } } })
+);
+await mkdir(join(installProfilePresent, "node_modules", "@kyf-eng", "dsh-threads"), { recursive: true });
+await writeFile(
+  join(installProfilePresent, "package.json"),
+  JSON.stringify({
+    name: "dsh-profile-present",
+    private: true,
+    dependencies: { "dsh-claude-project-ui": "link:/tmp/plugin", "@kyf-eng/dsh-threads": "github:lanechenhku/dsh-threads#v0.2.0-baseline" },
+    dsh: { profile: { bundles: ["dsh-claude-project-ui", "@kyf-eng/dsh-threads"] } }
+  })
+);
+await writeFile(
+  join(installProfilePresent, "node_modules", "@kyf-eng", "dsh-threads", "package.json"),
+  JSON.stringify({ name: "@kyf-eng/dsh-threads", version: "0.2.0" })
+);
+// Saved but NOT selected: the half-done state that makes users install twice.
+await mkdir(join(installProfileDependencyOnly, "node_modules"), { recursive: true });
+await writeFile(
+  join(installProfileDependencyOnly, "package.json"),
+  JSON.stringify({
+    name: "dsh-profile-dependency-only",
+    private: true,
+    dependencies: { "dsh-claude-project-ui": "link:/tmp/plugin", "@kyf-eng/dsh-threads": "0.2.0" },
+    dsh: { profile: { bundles: ["dsh-claude-project-ui"] } }
+  })
+);
+
+/** A fake pluginManager: records calls, answers with a scripted ChangeResult. */
+function fakeManager(answer) {
+  const calls = [];
+  const applied = { application: "applied", changed: true, bundle: "@kyf-eng/dsh-threads", version: "0.2.0" };
+  return {
+    calls,
+    async installBundle(spec, options) {
+      calls.push({ method: "installBundle", spec, options });
+      return answer === undefined ? applied : answer;
+    },
+    async setBundleEnabled(name, enabled) {
+      calls.push({ method: "setBundleEnabled", name, enabled });
+      return answer === undefined ? { application: "applied", changed: true, bundle: name } : answer;
+    }
+  };
+}
+
+const installPost = async (headers) => {
+  const route = routes.get("/project-hub/threads-install");
+  assert.ok(route, "threads install route not registered");
+  const res = fakeResponse();
+  await route.handler(fakeRequest({}, headers ?? { "x-project-hub": "1" }), res);
+  return { status: res.status, json: JSON.parse(res.text) };
+};
+
+const installSnapshot = async () => {
+  const route = routes.get("/project-hub/board");
+  const res = fakeResponse();
+  await route.handler(fakeRequest({}, {}), res);
+  return JSON.parse(res.text);
+};
+
+check("threads install: no plugin manager is a state, not an error", async () => {
+  // A profile the host knows, but no pluginManager: the panel gets the pinned
+  // command for a CLI profile and 501 for the click.
+  services.profileContext = { name: "web", dir: installProfileEmpty };
+  const snapshot = await installSnapshot();
+  assert.equal(snapshot.install.available, false);
+  assert.equal(snapshot.install.mode, "install");
+  assert.equal(snapshot.install.reason, "no-plugin-manager");
+  assert.equal(snapshot.install.command, "dsh plugin --profile web add 'github:lanechenhku/dsh-threads#v0.2.0-baseline'");
+  const answer = await installPost();
+  assert.equal(answer.status, 501);
+  assert.equal(answer.json.code, "no-api");
+  assert.equal(answer.json.ok, false);
+});
+
+check("threads install: Desktop gets no CLI command, because the CLI refuses it", async () => {
+  services.profileContext = { name: "desktop", dir: installProfileEmpty };
+  services.pluginManager = fakeManager();
+  const snapshot = await installSnapshot();
+  assert.equal(snapshot.install.command, null);
+  assert.equal(snapshot.install.profile, "desktop");
+});
+
+check("threads install: one click calls the manager with the pinned fork tag", async () => {
+  const manager = fakeManager();
+  services.profileContext = { name: "web", dir: installProfileEmpty };
+  services.pluginManager = manager;
+  const answer = await installPost();
+  assert.equal(answer.status, 200);
+  assert.equal(answer.json.ok, true);
+  assert.equal(answer.json.action, "install");
+  assert.equal(answer.json.application, "applied");
+  assert.equal(answer.json.restartRequired, false);
+  assert.deepEqual(manager.calls, [
+    { method: "installBundle", spec: "github:lanechenhku/dsh-threads#v0.2.0-baseline", options: {} }
+  ]);
+  // The answer carries the recomputed state, so the panel does not guess.
+  assert.equal(answer.json.install.mode, "install");
+});
+
+check("threads install: an installed profile is skipped without calling the manager", async () => {
+  const manager = fakeManager();
+  services.profileContext = { name: "present", dir: installProfilePresent };
+  services.pluginManager = manager;
+  const snapshot = await installSnapshot();
+  assert.equal(snapshot.install.mode, "done");
+  assert.equal(snapshot.install.available, false);
+  const answer = await installPost();
+  assert.equal(answer.status, 200);
+  assert.equal(answer.json.action, "skip");
+  assert.equal(manager.calls.length, 0);
+});
+
+check("threads install: saved but not selected enables instead of reinstalling", async () => {
+  const manager = fakeManager();
+  services.profileContext = { name: "dependency-only", dir: installProfileDependencyOnly };
+  services.pluginManager = manager;
+  const snapshot = await installSnapshot();
+  assert.equal(snapshot.install.mode, "enable");
+  assert.equal(snapshot.install.available, true);
+  const answer = await installPost();
+  assert.equal(answer.status, 200);
+  assert.equal(answer.json.action, "enable");
+  assert.deepEqual(manager.calls, [{ method: "setBundleEnabled", name: "@kyf-eng/dsh-threads", enabled: true }]);
+});
+
+check("threads install: a failed install is a JSON answer, never a throw", async () => {
+  services.profileContext = { name: "web", dir: installProfileEmpty };
+  // DSH's own refusal: the package requires another DSH version.
+  services.pluginManager = fakeManager({ application: "failed", error: { code: "incompatible-version", message: "needs DSH >=0.3" } });
+  const refused = await installPost();
+  assert.equal(refused.status, 400);
+  assert.equal(refused.json.ok, false);
+  assert.equal(refused.json.code, "incompatible-version");
+  assert.match(refused.json.message, /0\.3/);
+
+  // pnpm blocked a build script: the one failure the user can unblock.
+  services.pluginManager = fakeManager({
+    application: "failed",
+    error: { code: "operation-error" },
+    packageResult: { kind: "build-blocked" },
+    pendingBuilds: ["esbuild"]
+  });
+  const blockedAnswer = await installPost();
+  assert.equal(blockedAnswer.status, 400);
+  assert.equal(blockedAnswer.json.kind, "build-blocked");
+  assert.deepEqual(blockedAnswer.json.pendingBuilds, ["esbuild"]);
+
+  // An unwritable profile throws instead of answering: still a JSON answer.
+  services.pluginManager = {
+    async installBundle() {
+      const error = new Error("EACCES: permission denied, open '/root/package.json'");
+      error.code = "EACCES";
+      throw error;
+    }
+  };
+  const unwritable = await installPost();
+  assert.equal(unwritable.status, 400);
+  assert.equal(unwritable.json.code, "EACCES");
+  assert.match(unwritable.json.message, /permission denied/);
+});
+
+check("threads install: the host never writes the profile, so DSH keeps its rollback", async () => {
+  // The route must not "help" by editing package.json: DSH's installBundle already
+  // locks that file, runs pnpm there and restores it on failure. A second writer
+  // would race the running process and could undo that restore.
+  services.profileContext = { name: "web", dir: installProfileEmpty };
+  const before = await readFile(join(installProfileEmpty, "package.json"), "utf8");
+  services.pluginManager = fakeManager({ application: "failed", error: { code: "operation-error", message: "pnpm exited 1" } });
+  const failed = await installPost();
+  assert.equal(failed.status, 400);
+  const after = await readFile(join(installProfileEmpty, "package.json"), "utf8");
+  assert.equal(after, before, "the route rewrote the profile it must leave to DSH");
+  // And a successful answer does not write it either: the manager owns that file.
+  services.pluginManager = fakeManager();
+  const ok = await installPost();
+  assert.equal(ok.status, 200);
+  assert.equal(await readFile(join(installProfileEmpty, "package.json"), "utf8"), before);
+  delete services.pluginManager;
+  delete services.profileContext;
+});
+
+check("threads install: the write route needs the header and POST", async () => {
+  const missing = await installPost({});
+  assert.equal(missing.status, 403);
+  const route = routes.get("/project-hub/threads-install");
+  const res = fakeResponse();
+  await route.handler({ method: "GET", headers: {}, on: () => {} }, res);
+  assert.equal(res.status, 405);
+  // Leave no mounted service behind: later checks read the same live services.
+  delete services.pluginManager;
+  delete services.profileContext;
 });
 
 check("dispose clears everything", () => {
