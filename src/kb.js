@@ -149,7 +149,11 @@ export function kbIndexText(kb, maxChars, maxDocs = 3) {
   const header = `## 项目短约定（${kb.docs.length} 条，kb_search 检索；长文档用 knowledge_search）`;
   const lines = shown.map((doc) => {
     const tags = doc.tags?.length ? " #" + doc.tags.join(" #") : "";
-    return `- [${doc.id}] ${truncate(doc.title, 40)}${tags} — ${oneLine(doc.text, 60)}`;
+    // A panel-written convention has its rule as both title and body: repeating
+    // it in the preview would read as a duplicated line in the prompt.
+    const preview = oneLine(doc.text, 60);
+    const suffix = preview === oneLine(doc.title, 60) ? "" : " — " + preview;
+    return `- [${doc.id}] ${truncate(doc.title, 40)}${tags}${suffix}`;
   });
   if (ordered.length > shown.length) lines.push(`- 另有 ${ordered.length - shown.length} 条，用 kb_search 检索`);
   return fit([header, ...lines].join("\n"), maxChars);

@@ -152,6 +152,9 @@ function normalize(parsed) {
       mainSessionId: typeof raw.mainSessionId === "string" ? raw.mainSessionId : "",
       instructions: typeof raw.instructions === "string" ? raw.instructions : "",
       goal: typeof raw.goal === "string" ? raw.goal : "",
+      // A short glyph dsh-threads draws in the sidebar; the panel lets the user
+      // pick one, so it has to read the current value back.
+      icon: typeof raw.icon === "string" && raw.icon.length > 0 ? raw.icon : "folder",
       archived: raw.archived === true,
       updatedAt: String(raw.updatedAt ?? raw.createdAt ?? "")
     };

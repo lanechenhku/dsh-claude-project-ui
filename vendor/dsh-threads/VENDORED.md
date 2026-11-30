@@ -1,7 +1,8 @@
 # 内嵌来源（vendored @kyf-eng/dsh-threads）
 
-本目录是 **@kyf-eng/dsh-threads** 的原样副本（byte-exact），由 dsh-claude-project-ui
-自带，用户不再需要单独安装上游包。
+本目录是 **@kyf-eng/dsh-threads** 的副本，由 dsh-claude-project-ui 自带，用户不再需要
+单独安装上游包。除 `dist/client.js` 里的两条 CSS（见下文「侧栏项目区块」）之外，其余文件
+都与上游发布物**逐字节相同**（byte-exact）。
 
 ## 来源
 
@@ -15,19 +16,26 @@
 | 取用日期 | 2026-12-01 |
 
 上游仓库把 `dist/` 提交进版本库（`dist/ is committed on purpose: GitHub installs run through
-pnpm 11, which blocks prepare scripts`），所以 tag 里的 `dist/` 就是发布物本身。本目录的文件
-与 tag `v0.2.0-baseline` 及 npm tarball **逐字节相同**，已核对：
+pnpm 11, which blocks prepare scripts`），所以 tag 里的 `dist/` 就是发布物本身。除
+`dist/client.js` 的两条 CSS 之外，本目录的文件与 tag `v0.2.0-baseline` 及 npm tarball
+**逐字节相同**，已核对：
 
-```
-738f2bd854953e50b514d051059afe0b9285adf2363c7c4816033e1530fd794e  dist/index.js
-86a9b93b1122ef125d388d8a66e98acdea6d1fcc7d0c244a50392c3a290c2d95  dist/client.js
-ce014f0a126461a9dc58aaf416780a9a389af90b6836ce5498323897da33edcf  locale/zh.json
-b5dbed44361c7ca390188ac7e5dc87d8dbd84f4c3622a7e160f15733371ff622  locale/en.json
-4c80378da369def693d81b7da4ec7787624ec84099a106733ac5a2fa109db5c0  LICENSE
-```
+| sha256 | 文件 | 说明 |
+|---|---|---|
+| `738f2bd854953e50b514d051059afe0b9285adf2363c7c4816033e1530fd794e` | `dist/index.js` | 上游原样 |
+| `86a9b93b1122ef125d388d8a66e98acdea6d1fcc7d0c244a50392c3a290c2d95` | `dist/client.js` | **上游原始**（tag `v0.2.0-baseline` / npm `0.2.0`） |
+| `55c80be2db5eeed68487815f7f64af0bfb248b49cef3eebbeeb90fffff011261` | `dist/client.js` | **本地修补后**（本目录当前的这份） |
+| `ce014f0a126461a9dc58aaf416780a9a389af90b6836ce5498323897da33edcf` | `locale/zh.json` | 上游原样 |
+| `b5dbed44361c7ca390188ac7e5dc87d8dbd84f4c3622a7e160f15733371ff622` | `locale/en.json` | 上游原样 |
+| `4c80378da369def693d81b7da4ec7787624ec84099a106733ac5a2fa109db5c0` | `LICENSE` | 上游原样 |
 
-`test/vendor-checks.mjs` 每次 `npm test` 都会重新核对 `LICENSE` 与 `dist/index.js` 的
-sha256，以及 `src/client.js` 内联段的逐字节一致，防止两手代码悄悄漂移。
+上游原始哈希用来在重新同步时确认「拿到的确实是这个版本」；本地修补后哈希由
+`test/vendor-checks.mjs` 钉住，并附带「两条 `[sidebar-flow]` 标记在、两条缺陷样式不在」的断言。
+
+`test/vendor-checks.mjs` 每次 `npm test` 都会重新核对 `LICENSE`、`dist/index.js` 与
+`locale/*.json` 的 sha256，`dist/client.js` 的「上游原始 / 本地修补后」两个哈希与两条
+`[sidebar-flow]` 标记，以及 `src/client.js` 内联段与 `dist/client.js` 的一致，防止两手代码
+悄悄漂移。
 
 ## 本目录里的文件
 
@@ -42,8 +50,9 @@ sha256，以及 `src/client.js` 内联段的逐字节一致，防止两手代码
 
 ## 我们对上游代码的改动
 
-**这些文件本身一个字节都没改**（`test/vendor-checks.mjs` 用 sha256 钉住）。对上游的改动
-全部在包住它的那一层，**逐条可查**：
+**唯一逐字节改过的文件是 `dist/client.js`：两条 CSS**（下一节）。其余文件一个字节都没改
+（`test/vendor-checks.mjs` 用 sha256 钉住）。包住它的那一层（宿主 / 浏览器 / 让路）的改动
+**逐条可查**：
 
 1. **宿主**：`src/threads-vendor.js` 动态 `import` `vendor/dsh-threads/dist/index.js`，再用
    `ctx.plugin(mod, {})` 挂载到我们的插件作用域里。上游原来那行 `cordis.patch.yml`
@@ -72,6 +81,42 @@ sha256，以及 `src/client.js` 内联段的逐字节一致，防止两手代码
 这些改动不改变上游的行为语义：只是把「等待您处理」这块从「几乎恒为 0」接成「真的在等你的
 东西」，并让空态说明它到底收了什么。
 
+### 侧栏「项目」区块：两条 CSS（`dist/client.js`，本目录内唯一改过的文件）
+
+`sidebar-projects-flow-patch/patch.py`（本机补丁，不在本包里）里的两条字符串替换，原样套在
+`dist/client.js` 的样式表上，两条都带 `/* [sidebar-flow] */` 标记：
+
+| 位置 | 上游原文 | 修补后 |
+|---|---|---|
+| `.dsht-side` | `{flex:none;display:flex;flex-direction:column;min-height:0;max-height:42%;margin-bottom:4px}` | `{flex:none;display:flex;flex-direction:column;min-height:0;margin-bottom:4px}/* [sidebar-flow] */`（去掉 `max-height:42%`） |
+| `.dsht-side-list` | `{display:flex;flex-direction:column;min-height:0;overflow-y:auto}` | `{display:flex;flex-direction:column;min-height:0;overflow:visible}/* [sidebar-flow] */` |
+
+**为什么**：上游把「项目」区块整体限高 42%，列表再自带一个 `overflow-y:auto` 的内层滚动条。
+DSH 侧栏的滚轮交接只接管「视口 + 工作区列表」（`sidebar/src/client/scroll-handoff.ts`），
+不会把滚轮转给这块列表，于是项目一多，42% 以下的行既看不到、也滚不到，只能去拖那条很细的
+内层滚动条。这是上游的功能缺陷（2026-11-30 用户原话：「这个可以放进我们的插件新版本吗？
+因为这也是这个插件功能上的缺陷」）。两处一起改：区块按内容高度铺开，列表不再自滚，「项目」
+行成为侧栏视口内容的一部分，滚轮滚视口就能滚到（与面板导航一致）。
+
+**故意不动的部分**：移动端 `@media (pointer:coarse) and (max-height:520px)` 里的
+`.dsht-side{...;max-height:120px}` 是抽屉布局，保持原样；`test/vendor-checks.mjs` 有断言
+钉住它，防止有人连它一起改。
+
+**校验**：`test/vendor-checks.mjs` 同时钉住 `dist/client.js` 的**上游原始哈希**与**修补后
+哈希**，并断言两条 `[sidebar-flow]` 标记都在、`max-height:42%` 与 `.dsht-side-list` 里的
+`overflow-y:auto` 都已消失。只改文件不改断言、或只改断言不改文件，都会红。
+
+**怎么判断上游已经自己修了、该撤掉这个补丁**：
+
+1. 拿到新 tag 的 `dist/client.js` 后，把新文件里的 `.dsht-side` / `.dsht-side-list` 两条规则
+   与 `sidebar-projects-flow-patch/patch.py` 的 `OLD_SIDE` / `OLD_LIST` 对照：原文找不到（锚点
+   moved）或出现多次（锚点 duplicated），就说明上游动了这两条规则，先别替换，看清楚再决定。
+2. 直接看新上游文本：`.dsht-side` 若已不含 `max-height:42%`，且 `.dsht-side-list` 已是
+   `overflow:visible`（或整块列表不再自滚），就是上游已修。
+3. 确认后**撤掉**补丁：从新 tag 原样拷 `dist/client.js`，删掉 `test/vendor-checks.mjs` 里的
+   修补后哈希与两条标记断言，更新 `VENDORED.md`（本节的表与哈希）与
+   `THIRD_PARTY_NOTICES.md`。撤补丁前 `npm test` 会一直红，所以不会忘记。
+
 ## 重新同步到新版上游
 
 ```sh
@@ -83,3 +128,8 @@ cp dist/index.js dist/client.js locale/*.json LICENSE README.md README.en.md CHA
 客户端那半还要把新的 factory 体重新内联进 `src/client.js`（`npm run sync-client`，
 见 package.json 的 scripts 与 README「开发者」一节），然后跑 `npm test`——内联段与
 `vendor/dsh-threads/dist/client.js` 不一致时测试会直接失败。
+
+**别漏了重放两条 CSS**：`cp` 会覆盖掉上面「侧栏项目区块」那节的两条修补，必须重新套一遍
+（`sidebar-projects-flow-patch/patch.py` 的 `OLD_SIDE→NEW_SIDE` / `OLD_LIST→NEW_LIST`），
+并同步更新 `test/vendor-checks.mjs` 里 `dist/client.js` 的两个哈希、`VENDORED.md` 的哈希表
+与 `THIRD_PARTY_NOTICES.md` 的改动清单。若上游已自行修复，按上一节第 3 步撤掉补丁。

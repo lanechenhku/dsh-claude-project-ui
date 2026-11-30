@@ -23,7 +23,7 @@
 **从 0.5.1 起，本包内含它的代码**（真实的重分发，不是「在其之上」的客套）：`vendored at 469f32c`
 （fork tag `v0.2.0-baseline` = npm `0.2.0`，逐个文件 sha256 核对），MIT，`Copyright (c) 2026 fky`。
 许可原文逐字节保存在 [`vendor/dsh-threads/LICENSE`](vendor/dsh-threads/LICENSE)，来源、逐字节哈希与
-**我们对它做的 7 处改动**清单在 [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md)，
+**我们对它做的全部改动**（7 处内联补丁 + 2 条侧栏样式修复）清单在 [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md)，
 完整的第三方声明在 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 
 为什么是「合并进我们唯一的 client bundle」而不是「直接作为第二个插件装进来」：DSH 一个包只能有一个
@@ -170,6 +170,23 @@ client 入口（`exports["./client"]`），所以上游的浏览器半边只能�
   「其他项目」卡片默认折叠 / 展开、排序（最近活动 / 名称）、以及「项目文件夹管理…」。
   **改完立刻生效并持久化**，不需要重启；存在本插件自己的 `settings.json` 里（不写 dsh-threads 的存储）。
   其中「隐藏讨论串」和「回报汇总」是宿主侧行为，所以宿主也读同一份设置。
+- ⚙ 里新开一节 **项目约定 / Project conventions**（看板里也有入口，见下条）：列出当前项目的每一条约定（每条可删），
+  底部一个输入框 +「添加」；一条都没有时给三条示例（「提交前先跑 npm test」「不要自动 commit」「回答用中文」），点一下就填进输入框。
+  约定就是知识库的短条目——和 `kb_add`、`/hub add <标题> | <正文>` 写的是**同一份**（`knowledge.json`），
+  所以模型工具加的也会出现在这里；保存后主对话和每个讨论串的注入立刻刷新。
+  看板里也有一条同一入口的轻量行——**主入口在项目看板，不在设置**：没有约定时是「还没有项目约定 — 写一条…」，
+  已有约定时是「项目约定 · N 条 — 点开编辑」；两处点开的是同一个编辑器，不是二选一。
+- **当前项目卡里一排项目入口**（都在看板里，不用进设置）：
+  - **项目目标**：一个多行「你想做些什么？」字段，保存后写进 dsh-threads 的项目记录（就是 `context_brief` 里「目标：」那份，
+    不另存），并注入主对话与每个讨论串；⌘/Ctrl+Enter 也能保存。
+  - **文件夹 · N 个**：点开原来的文件夹弹窗（主文件夹切换、辅助文件夹增删都在里面）。
+  - **使用情况**（折叠）：总计 + 四桶（未命中输入 / 输出 / 缓存读 / 缓存写），下面按讨论串列「输出 · token · 占比」；
+    占比分母是**本项目所有讨论串之和**（不含主对话）。拿不到用量的讨论串先显示 `—`，宿主在后台用 DSH 的会话查询补算，
+    结果缓存到本项目的 `usage.json`，第二次打开直接有值——补算期间面板照常可用。数字过万用「万/亿」，悬停看精确值。
+  - **名称 / 图标、归档**：都走 dsh-threads 自己的接口（`projects.update` / `projects.archive`），归档要点两下确认，
+    不改它的存储文件；它没有的接口就不做假按钮。图标用的是它那套**单色** `PROJECT_ICON_PATHS` id（不是 emoji）：
+    手动选一个就优先用它；没选过（默认 `folder`）时按项目做稳定散列、从同一套里挑一个**排除 folder** 的图标，
+    同一个项目每次打开都一样。
 
 视觉规范（不改主题也深浅两套都能看）：8px 网格间距、圆角 10、边框 `rgba(127,127,127,0.18)`、
 hover 背景 `rgba(127,127,127,0.06)`、**不用大阴影**、字号 12/13、路径用 monospace 11。
@@ -769,6 +786,29 @@ one flat list of projects:
   **Every change applies immediately and is persisted**, no restart: it lives in this plugin's own
   `settings.json`, never in dsh-threads' storage. Hiding threads and rolling up reports are host-side
   behaviours, so the host reads the same file.
+- ⚙ carries a **Project conventions** section (the board has its own entry, below): it lists every convention of the current
+  project (each removable) above an input and an "Add" button. With none written it offers three
+  one-click examples ("Run npm test before committing", "Never commit on your own", "Answer in Chinese").
+  A convention *is* a knowledge-base entry — the same store `kb_add` and `/hub add <title> | <body>` write —
+  so documents added from the model side appear here too, and a save refreshes the text injected into the
+  main conversation and every thread right away. The board is the primary entry, not the settings: with no
+  convention it shows "No project conventions yet — write one…", with some it shows "Project conventions · N —
+  open to edit". Both doors open the same editor — redundant on purpose, never either/or.
+- **One row of project entries in the current-project card** (all in the board, no trip to settings):
+  - **Project goal**: the multi-line "What are you trying to do?" field. Saving writes dsh-threads' own project record
+    (the same `goal` field `context_brief` prints as "目标：", never a copy) and injects it into the main conversation
+    and every thread; ⌘/Ctrl+Enter saves too.
+  - **Folders · N**: opens the existing folder dialog (main-folder switch and auxiliary mounts live there).
+  - **Usage** (collapsed): total plus the four buckets (uncached input / output / cache read / cache write), then one
+    row per thread with "output · tokens · share". The share denominator is **the sum of this project's threads**
+    (the main conversation is not one of them). A thread without numbers shows `—`; the host computes it in the
+    background through DSH's session query and caches it in this project's `usage.json`, so the next visit is instant —
+    the panel never waits for it. Counts above ten thousand read as 万/亿, with the exact number on hover.
+  - **Name / icon, archive**: both go through dsh-threads' own API (`projects.update` / `projects.archive`); archive
+    takes a second click, and its storage file is never rewritten. Where the API does not exist, no fake button.
+    Icons are its **monochrome** `PROJECT_ICON_PATHS` ids (never emoji): a manual pick wins; with none (the default
+    `folder`) a stable hash of the project picks one from the same set, folder excluded — the same project looks
+    the same on every open.
 
 Visual rules (both themes, without touching the theme): 8px spacing grid, radius 10, border
 `rgba(127,127,127,0.18)`, hover wash `rgba(127,127,127,0.06)`, **no large shadows**, type at 12/13px,

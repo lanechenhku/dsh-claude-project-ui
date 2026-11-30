@@ -3541,7 +3541,7 @@ body,[class*="dsht-"]{
    the host's variables, with the 0.2.1 values as fallbacks, so the icons, titles and the "+" line up
    with the workspace list on both. */
 .dsht-panel-icon{display:inline-flex}
-.dsht-side{flex:none;display:flex;flex-direction:column;min-height:0;max-height:42%;margin-bottom:4px}
+.dsht-side{flex:none;display:flex;flex-direction:column;min-height:0;margin-bottom:4px}/* [sidebar-flow] */
 .dsht-side-head{box-sizing:border-box;flex:none;display:flex;align-items:center;gap:4px;height:36px;margin:2px calc(8px - var(--dsh-sidebar-inline-padding,12px)) 4px 0;padding-left:calc(var(--dsh-sidebar-row-padding,5px) - 1px);color:var(--dsw-alias-label-tertiary)}
 .dsht-side-label{flex:1;min-width:0;display:inline-flex;align-items:center;gap:4px;height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;font-size:14px;line-height:20px;text-align:left;cursor:pointer}
 .dsht-side-label svg{flex:none;opacity:0;transition:opacity .12s var(--dsht-ease),transform .15s var(--dsht-ease)}
@@ -3549,7 +3549,7 @@ body,[class*="dsht-"]{
 .dsht-side-label:focus-visible,.dsht-side-icon:focus-visible,.dsht-side-more:focus-visible{outline:2px solid var(--dsht-ring);outline-offset:-2px;border-radius:var(--dsw-radius-sm,6px)}
 .dsht-side-icon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--dsw-radius-sm,6px);background:none;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .dsht-side-icon:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.dsht-side-list{display:flex;flex-direction:column;min-height:0;overflow-y:auto}
+.dsht-side-list{display:flex;flex-direction:column;min-height:0;overflow:visible}/* [sidebar-flow] */
 .dsht-side-row{box-sizing:border-box;flex:none;display:flex;align-items:center;height:32px;padding:0 calc(20px - var(--dsh-sidebar-inline-padding,12px));border-radius:var(--dsw-radius-md,10px);color:var(--dsw-alias-label-primary);cursor:pointer;user-select:none}
 .dsht-side-row:hover,.dsht-side-row.is-selected,.dsht-side-row.is-menu-open{background:var(--dsw-alias-interactive-bg-hover)}
 .dsht-side-row:focus-visible{outline:2px solid var(--dsht-ring);outline-offset:-2px}
@@ -4480,7 +4480,38 @@ exports.inject = inject;
     const ROUTE = "/project-hub/board";
     const FOLDERS_ROUTE = "/project-hub/folders";
     const SETTINGS_ROUTE = "/project-hub/settings";
+    const CONVENTIONS_ROUTE = "/project-hub/conventions";
+    const REFRESH_ROUTE = "/project-hub/refresh";
     const THREADS_INSTALL_ROUTE = "/project-hub/threads-install";
+    /**
+     * dsh-threads' own browser API (its RPC table): the panel changes the goal,
+     * the name and the icon there, and archives a project there. That is the
+     * plugin's public interface — its storage file is never rewritten by hand.
+     */
+    const THREADS_RPC = "api/dsh-threads";
+    /**
+     * The monochrome project icons dsh-threads draws — its own PROJECT_ICON_PATHS
+     * ids and stroke data (MIT, same package this repo vendors), so the picker in
+     * this panel and the icon in the sidebar are the same picture. No emoji and
+     * nothing coloured: these are single-stroke glyphs.
+     */
+    const PROJECT_ICON_PATHS = {
+      folder: "M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2h7.4a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z",
+      scale: "M12 4.5v15M8 19.5h8M5 7.5h14M5 7.5l-2.5 5.5a2.5 2.5 0 0 0 5 0zM19 7.5l-2.5 5.5a2.5 2.5 0 0 0 5 0zM12 4.5v.01",
+      code: "m9 7.5-4.5 4.5 4.5 4.5M15 7.5l4.5 4.5-4.5 4.5",
+      terminal: "M4 5.5h16v13H4zM7.5 10l2.5 2-2.5 2M12.5 14.5h4",
+      rocket: "M12 3c3 2.2 4.8 5.7 4.8 9.6L15 16H9l-1.8-3.4C7.2 8.7 9 5.2 12 3zM12 9.3v.01M9 16l-2.2 4M15 16l2.2 4M12 16v3.5",
+      book: "M6.5 4H18v14H7a2 2 0 0 0-2 2V5.5A1.5 1.5 0 0 1 6.5 4zM5 20a2 2 0 0 1 2-2h11v2.5H7a2 2 0 0 1-2-2",
+      flask: "M9.5 3.5h5M10.5 3.5v5.7L5.4 18.1a1.6 1.6 0 0 0 1.4 2.4h10.4a1.6 1.6 0 0 0 1.4-2.4l-5.1-8.9V3.5M7.6 14.5h8.8",
+      globe: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM3.5 12h17M12 3.5c2.6 2.8 2.6 14.2 0 17M12 3.5c-2.6 2.8-2.6 14.2 0 17",
+      palette: "M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.8-.9 1.4-2l-.4-1a2 2 0 0 1 1.9-2.6H17a3.5 3.5 0 0 0 3.5-3.5c0-4.4-3.8-7.9-8.5-7.9zM7.8 11.5v.01M10 7.6v.01M14.6 7.6v.01",
+      star: "m12 3.8 2.5 5.1 5.6.8-4 3.9 1 5.6-5.1-2.6-5.1 2.6 1-5.6-4-3.9 5.6-.8z",
+      bolt: "M13 3 5 13.5h6L10 21l8-10.5h-6z",
+      chart: "M4 20h16M7 16.5v-5M12 16.5V8M17 16.5V5"
+    };
+    const PROJECT_ICON_IDS = Object.keys(PROJECT_ICON_PATHS);
+    /** Everything a user may pick: "folder" means "no choice, use the hash". */
+    const PROJECT_ICON_CHOICES = PROJECT_ICON_IDS.filter((id) => id !== "folder");
     const TAB_ID = "project-hub";
     const TAB_KIND = "project-hub";
     const TAB_ICON = "▤";
@@ -4497,6 +4528,8 @@ exports.inject = inject;
     const DIALOG_ROOT_ID = "project-hub-dialog-root";
     /** Id of the dialog's accessible name node. */
     const DIALOG_TITLE_ID = "project-hub-dialog-title";
+    /** In-page anchor of the ⚙ "project conventions" section (the board's hint scrolls to it). */
+    const CONVENTIONS_ANCHOR_ID = "project-hub-conventions";
     /** How long a "Browse…" click may stay pending before the button frees itself. */
     const PICK_TIMEOUT_MS = 120000;
 
@@ -4618,6 +4651,51 @@ exports.inject = inject;
         "panel.close": "关闭",
         "lang.zh": "中文",
         "lang.en": "English",
+        "conventions.title": "项目约定",
+        "conventions.count": "{count} 条",
+        "conventions.hint": "每条都会注入主对话和每个讨论串；和 kb_add、/hub add 写的是同一份知识库。",
+        "conventions.project": "当前项目：{title}",
+        "conventions.noProject": "看板要开在一个项目会话旁边，才能编辑该项目的约定。",
+        "conventions.empty": "还没有约定。",
+        "conventions.emptyHint": "点一条例子填入，或自己写。",
+        "conventions.example1": "提交前先跑 npm test",
+        "conventions.example2": "不要自动 commit",
+        "conventions.example3": "回答用中文",
+        "conventions.placeholder": "写一条约定，例如：提交前先跑测试",
+        "conventions.add": "添加",
+        "conventions.remove": "删除这条约定",
+        "conventions.failed": "保存失败：{error}",
+        "conventions.hintBoard": "还没有项目约定 — 写一条（如：提交前先跑测试），所有讨论串都会遵守",
+        "conventions.lineCount": "项目约定 · {count} 条 — 点开编辑",
+        "goal.title": "项目目标",
+        "goal.placeholder": "你想做些什么？",
+        "goal.hint": "保存后注入主对话和每个讨论串；写的就是项目记录里的目标字段，不另存一份。",
+        "goal.save": "保存目标",
+        "goal.failed": "保存目标失败：{error}",
+        "extras.folders": "文件夹 · {count} 个",
+        "extras.edit": "名称 / 图标",
+        "extras.nameLabel": "项目名称",
+        "extras.iconLabel": "图标",
+        "extras.iconAuto": "自动：按项目散列，和侧栏同一套单色图标",
+        "extras.save": "保存",
+        "extras.cancel": "取消",
+        "extras.archive": "归档",
+        "extras.archiveConfirm": "确认归档？",
+        "extras.archived": "已归档",
+        "extras.archiveHint": "归档会把主对话和讨论串一起移出侧栏，不删除任何内容。",
+        "extras.failed": "操作失败：{error}",
+        "usage.title": "使用情况",
+        "usage.total": "总计 {value} tokens",
+        "usage.exact": "精确 {value} tokens",
+        "usage.uncached": "未命中输入",
+        "usage.cacheRead": "缓存读",
+        "usage.cacheWrite": "缓存写",
+        "usage.output": "输出",
+        "usage.row": "{output} 输出 · {tokens} tokens · {share}",
+        "usage.pending": "还有 {count} 个讨论串没有算过用量，后台补算中；面板可以照常用。",
+        "usage.empty": "这个项目还没有讨论串。",
+        "usage.footnote": "占比 = 该讨论串 ÷ 本项目所有讨论串之和；算过的数字缓存在本机，下次打开直接有值。",
+
         "settings.nav": "项目文件夹",
         "settings.title": "项目文件夹",
         "settings.intro": "逐行修改：没有「批量改全部」。项目行会同时改项目记录与工作区记录。",
@@ -4739,6 +4817,51 @@ exports.inject = inject;
         "panel.close": "Close",
         "lang.zh": "中文",
         "lang.en": "English",
+        "conventions.title": "Project conventions",
+        "conventions.count": "{count}",
+        "conventions.hint": "Each one is injected into the main conversation and every thread; same knowledge base as kb_add and /hub add.",
+        "conventions.project": "Current project: {title}",
+        "conventions.noProject": "Open the board next to a project session to edit that project's conventions.",
+        "conventions.empty": "No conventions yet.",
+        "conventions.emptyHint": "Pick an example to fill it in, or write your own.",
+        "conventions.example1": "Run npm test before committing",
+        "conventions.example2": "Never commit on your own",
+        "conventions.example3": "Answer in Chinese",
+        "conventions.placeholder": "One convention, e.g. run tests before committing",
+        "conventions.add": "Add",
+        "conventions.remove": "Remove this convention",
+        "conventions.failed": "Could not save: {error}",
+        "conventions.hintBoard": "No project conventions yet — write one (e.g. run tests before committing) and every thread follows it",
+        "conventions.lineCount": "Project conventions · {count} — open to edit",
+        "goal.title": "Project goal",
+        "goal.placeholder": "What are you trying to do?",
+        "goal.hint": "Injected into the main conversation and every thread; it is the project record's own goal field, not a copy.",
+        "goal.save": "Save goal",
+        "goal.failed": "Could not save the goal: {error}",
+        "extras.folders": "Folders · {count}",
+        "extras.edit": "Name / icon",
+        "extras.nameLabel": "Project name",
+        "extras.iconLabel": "Icon",
+        "extras.iconAuto": "Automatic: hashed from the project, same monochrome set as the sidebar",
+        "extras.save": "Save",
+        "extras.cancel": "Cancel",
+        "extras.archive": "Archive",
+        "extras.archiveConfirm": "Archive this project?",
+        "extras.archived": "Archived",
+        "extras.archiveHint": "Archiving moves the main conversation and its threads out of the sidebar; nothing is deleted.",
+        "extras.failed": "The action failed: {error}",
+        "usage.title": "Usage",
+        "usage.total": "Total {value} tokens",
+        "usage.exact": "Exactly {value} tokens",
+        "usage.uncached": "Uncached input",
+        "usage.cacheRead": "Cache read",
+        "usage.cacheWrite": "Cache write",
+        "usage.output": "Output",
+        "usage.row": "{output} output · {tokens} tokens · {share}",
+        "usage.pending": "{count} thread(s) have no usage yet; they are being computed in the background and the panel stays usable.",
+        "usage.empty": "This project has no threads yet.",
+        "usage.footnote": "Share = this thread ÷ every thread in this project; computed numbers are cached on this machine, so the next visit has them.",
+
         "settings.nav": "Project folders",
         "settings.title": "Project folders",
         "settings.intro": "One row at a time: there is no 'change everything'. A project row moves the project record and the workspace record together.",
@@ -5015,7 +5138,47 @@ exports.inject = inject;
       // `threads: null` means "the host did not say" — the shell must not claim
       // dsh-threads is missing before the first snapshot arrives. `install` is the
       // same kind of unknown: null means no opinion, so no button is drawn.
-      return { projects: [], workspaces: [], currentProjectId: null, sandbox: { available: false }, threads: null, install: null };
+      return {
+        projects: [],
+        workspaces: [],
+        currentProjectId: null,
+        sandbox: { available: false },
+        threads: null,
+        install: null,
+        conventions: { projectId: null, projectTitle: null, items: [] },
+        usage: usageBlock(null)
+      };
+    }
+
+    /** The current project's conventions block, always in one shape. */
+    function conventionsBlock(value) {
+      const block = value !== null && typeof value === "object" ? value : {};
+      return {
+        projectId: typeof block.projectId === "string" && block.projectId.length > 0 ? block.projectId : null,
+        projectTitle: typeof block.projectTitle === "string" ? block.projectTitle : null,
+        items: Array.isArray(block.items)
+          ? block.items.filter((item) => item !== null && typeof item === "object" && typeof item.id === "string")
+          : []
+      };
+    }
+
+    /**
+     * The board's one conventions line, in both of its states.
+     *
+     * "empty" — no convention yet: an invitation to write the first one.
+     * "count" — how many there are, and a click into the same editor the ⚙
+     *           section hosts (the user asked for the board to be the primary
+     *           entry, with the settings section kept as a second one).
+     *
+     * null — no current project (nothing to write a convention FOR), or a host
+     * that does not send the block (an older build, or the first snapshot).
+     */
+    function conventionsLine(data) {
+      if (data === null || typeof data !== "object") return null;
+      if (typeof data.currentProjectId !== "string" || data.currentProjectId.length === 0) return null;
+      const block = conventionsBlock(data.conventions);
+      if (block.projectId === null || block.projectId !== data.currentProjectId) return null;
+      return block.items.length === 0 ? { mode: "empty", count: 0 } : { mode: "count", count: block.items.length };
     }
 
     /**
@@ -5116,6 +5279,98 @@ exports.inject = inject;
       return projects > 0 ? "board" : "no-projects";
     }
 
+    /** A finite, non-negative token count, or zero. */
+    function tokenNumber(value) {
+      return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+    }
+
+    /**
+     * "1.2万" / "3.4亿" above ten thousand, plain digits below — the panel's
+     * numbers stay readable at a glance; the exact count rides in the tooltip
+     * (and under the total), so nothing is lost.
+     */
+    function formatTokens(value) {
+      const count = tokenNumber(value);
+      if (count < 10000) return String(count);
+      const unit = count < 1e8 ? 10000 : 1e8;
+      const scaled = count / unit;
+      return scaled.toFixed(scaled >= 100 ? 0 : 1).replace(/\.0$/, "") + (unit === 10000 ? "万" : "亿");
+    }
+
+    /** The exact count, grouped: 123456789 -> "123,456,789". */
+    function formatExact(value) {
+      return String(tokenNumber(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    }
+
+    /** A share as a percentage string; "—" is the honest answer when it is unknown. */
+    function formatShare(share) {
+      if (typeof share !== "number" || !Number.isFinite(share) || share < 0) return "—";
+      const percent = share * 100;
+      return (percent >= 10 ? percent.toFixed(0) : percent.toFixed(1)) + "%";
+    }
+
+    /** One bucket set, in one shape; missing sums are recomputed rather than shown as 0. */
+    function bucketBlock(value) {
+      const source = value !== null && typeof value === "object" ? value : {};
+      const block = {
+        uncached: tokenNumber(source.uncached),
+        cacheRead: tokenNumber(source.cacheRead),
+        cacheWrite: tokenNumber(source.cacheWrite),
+        output: tokenNumber(source.output),
+        input: tokenNumber(source.input),
+        total: tokenNumber(source.total)
+      };
+      if (block.input === 0) block.input = block.uncached + block.cacheRead + block.cacheWrite;
+      if (block.total === 0) block.total = block.input + block.output;
+      return block;
+    }
+
+    /** The host's usage block for the current project, always in one shape. */
+    function usageBlock(value) {
+      const block = value !== null && typeof value === "object" ? value : {};
+      const rows = (Array.isArray(block.rows) ? block.rows : [])
+        .filter((row) => row !== null && typeof row === "object" && typeof row.sessionId === "string" && row.sessionId.length > 0)
+        .map((row) => ({
+          sessionId: row.sessionId,
+          n: Number(row.n ?? 0) || 0,
+          title: String(row.title ?? ""),
+          usage: row.usage === null || row.usage === undefined ? null : bucketBlock(row.usage),
+          share: typeof row.share === "number" && Number.isFinite(row.share) ? row.share : null
+        }));
+      return {
+        projectId: typeof block.projectId === "string" && block.projectId.length > 0 ? block.projectId : null,
+        rows,
+        total: bucketBlock(block.total),
+        pending: typeof block.pending === "number" && block.pending > 0 ? Math.trunc(block.pending) : 0
+      };
+    }
+
+    /** Deterministic, non-cryptographic hash: the same text always lands on the same icon. */
+    function hashText(value) {
+      const text = String(value ?? "");
+      let hash = 0;
+      for (let index = 0; index < text.length; index += 1) {
+        hash = (hash * 31 + text.charCodeAt(index)) >>> 0;
+      }
+      return hash;
+    }
+
+    /**
+     * The icon this panel draws for a project.
+     *
+     * A manual choice wins — any id from the monochrome set other than "folder"
+     * (that one is dsh-threads' "no choice" default). Without one, a stable hash
+     * of the project picks an icon from the SAME set, folder excluded: two
+     * projects look different without anyone choosing, and the same project looks
+     * the same on every open.
+     */
+    function projectIconId(project) {
+      const icon = String(project?.icon ?? "");
+      if (icon.length > 0 && icon !== "folder" && Object.hasOwn(PROJECT_ICON_PATHS, icon)) return icon;
+      const seed = String(project?.id ?? "") || String(project?.title ?? "");
+      return PROJECT_ICON_CHOICES[hashText(seed) % PROJECT_ICON_CHOICES.length];
+    }
+
     /**
      * Read the panel's data. Read-only: the host route never writes.
      *
@@ -5147,7 +5402,14 @@ exports.inject = inject;
             // not say (boardState() then decides from the project count alone).
             threads: json.threads && typeof json.threads === "object" ? json.threads : null,
             // The optional second install: what the missing-provider notice offers.
-            install: json.install && typeof json.install === "object" ? json.install : null
+            install: json.install && typeof json.install === "object" ? json.install : null,
+            // The current project's conventions, for the ⚙ editor and the empty
+            // hint on the board. Ids and titles only: the host never ships the
+            // documents' full text through this route.
+            conventions: conventionsBlock(json.conventions),
+            // Token usage of the current project's threads. Rows the host has not
+            // computed yet arrive as usage: null and are filled in the background.
+            usage: usageBlock(json.usage)
           };
           boardCache.data = data;
           boardCache.at = Date.now();
@@ -5181,6 +5443,61 @@ exports.inject = inject;
         .then((response) => response.json())
         .then((json) => {
           if (!json || json.ok !== true) throw new Error((json && json.error) || "folder route returned nothing");
+          return json;
+        });
+    }
+
+    /**
+     * Write one project convention (GET is the board snapshot, this is the only
+     * other write path). The host owns the knowledge base: add/remove shape one
+     * document, exactly the one `kb_add` writes.
+     */
+    function postConventions(body) {
+      return fetch(CONVENTIONS_ROUTE, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-project-hub": "1" },
+        body: JSON.stringify(body)
+      })
+        .then((response) => response.json())
+        .then((json) => {
+          if (!json || json.ok !== true) throw new Error((json && json.error) || "conventions route returned nothing");
+          return json;
+        });
+    }
+
+    /**
+     * One call into dsh-threads' own browser API.
+     *
+     * That plugin owns the project record, so the goal / name / icon / archive
+     * actions go through its RPC instead of rewriting its storage file: its own
+     * in-memory state and its sidebar stay consistent with the change.
+     */
+    function callThreadsHost(method, payload) {
+      const body = { method, payload: payload ?? {}, locale: langStore.getSnapshot().lang };
+      return fetch(THREADS_RPC, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body)
+      })
+        .then((response) => response.json().catch(() => ({})).then((json) => ({ response, json })))
+        .then(({ response, json }) => {
+          if (!response.ok) {
+            throw new Error(String(json?.error ?? "HTTP " + response.status).replace(/^(Project|Thread)?Error: /, ""));
+          }
+          return json?.result;
+        });
+    }
+
+    /** "the project record changed — rebuild the injected prompt text now". */
+    function postRefresh() {
+      return fetch(REFRESH_ROUTE, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-project-hub": "1" },
+        body: "{}"
+      })
+        .then((response) => response.json().catch(() => ({})))
+        .then((json) => {
+          if (!json || json.ok !== true) throw new Error((json && json.error) || "refresh route returned nothing");
           return json;
         });
     }
@@ -5446,7 +5763,7 @@ exports.inject = inject;
 
     /** The board's ⚙ popover: closed, open at an anchor, or showing the manager. */
     const panelStore = {
-      snapshot: { open: false, anchor: null, view: "settings" },
+      snapshot: { open: false, anchor: null, view: "settings", focus: null },
       listeners: new Set(),
       subscribe(listener) {
         panelStore.listeners.add(listener);
@@ -5457,23 +5774,30 @@ exports.inject = inject;
       getSnapshot() {
         return panelStore.snapshot;
       },
-      show(anchor, view) {
+      show(anchor, view, focus) {
         // One overlay at a time: the folder dialog and this popover never share
         // the container.
         dialogStore.hide();
-        panelStore.snapshot = { open: true, anchor: anchor ?? null, view: view === "manage" ? "manage" : "settings" };
+        panelStore.snapshot = {
+          open: true,
+          anchor: anchor ?? null,
+          view: view === "manage" ? "manage" : "settings",
+          // A deep link (the board's "no conventions yet" line) asks the settings
+          // view to reveal one section; a plain open starts at the top.
+          focus: focus === "conventions" ? "conventions" : null
+        };
         notifyAll(panelStore.listeners, "panel");
       },
       setView(view) {
         if (!panelStore.snapshot.open) return;
         const next = view === "manage" ? "manage" : "settings";
         if (panelStore.snapshot.view === next) return;
-        panelStore.snapshot = { ...panelStore.snapshot, view: next };
+        panelStore.snapshot = { ...panelStore.snapshot, view: next, focus: null };
         notifyAll(panelStore.listeners, "panel");
       },
       hide() {
         if (!panelStore.snapshot.open) return;
-        panelStore.snapshot = { open: false, anchor: null, view: "settings" };
+        panelStore.snapshot = { open: false, anchor: null, view: "settings", focus: null };
         notifyAll(panelStore.listeners, "panel");
       },
       toggle(anchor) {
@@ -5552,6 +5876,8 @@ exports.inject = inject;
       cardColumn: { flex: "1 1 auto", minWidth: 0 },
       cardHead: { display: "flex", alignItems: "flex-start", gap: SPACE },
       cardTitleBox: { flex: "1 1 auto", minWidth: 0 },
+      cardTitleRow: { display: "flex", alignItems: "center", gap: 6, minWidth: 0 },
+      cardIcon: { flex: "0 0 auto", opacity: 0.6 },
       cardTitle: { fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
       path: { fontFamily: MONO, fontSize: 11, opacity: 0.55, marginTop: 2, wordBreak: "break-all" },
       meta: { display: "flex", flexWrap: "wrap", gap: SPACE, fontSize: 11, opacity: 0.5, marginTop: 4 },
@@ -5770,6 +6096,165 @@ exports.inject = inject;
       panelTitle: { fontSize: 12, fontWeight: 600, flex: "1 1 auto" },
       settingRow: { display: "flex", alignItems: "center", gap: SPACE, minHeight: 32, padding: "2px 0" },
       settingLabel: { flex: "1 1 auto", minWidth: 0, fontSize: 12 },
+      // ---- project conventions: the ⚙ section and the board's empty hint ----
+      conventionsSection: { marginTop: 12, paddingTop: 12, borderTop: "1px solid " + BORDER },
+      conventionsRow: { display: "flex", alignItems: "flex-start", gap: SPACE, padding: "3px 0" },
+      conventionsText: { flex: "1 1 auto", minWidth: 0, fontSize: 12, lineHeight: 1.5, wordBreak: "break-word" },
+      conventionsRemove: {
+        border: "none",
+        background: "transparent",
+        color: "inherit",
+        padding: "0 4px",
+        fontSize: 11,
+        lineHeight: 1.5,
+        cursor: "pointer",
+        opacity: 0.55,
+        flex: "0 0 auto"
+      },
+      conventionsExamples: { display: "flex", flexWrap: "wrap", gap: 4, margin: "6px 0 0" },
+      chip: {
+        border: "1px solid " + BORDER,
+        background: "transparent",
+        color: "inherit",
+        borderRadius: 999,
+        padding: "1px 8px",
+        fontSize: 11,
+        lineHeight: 1.5,
+        cursor: "pointer",
+        opacity: 0.75,
+        textAlign: "left"
+      },
+      conventionsInputRow: { display: "flex", alignItems: "center", gap: 4, marginTop: 6 },
+      // One quiet line at the top of the board; dashed so it reads as "not a card".
+      conventionsHint: {
+        display: "block",
+        width: "100%",
+        textAlign: "left",
+        border: "1px dashed " + BORDER_STRONG,
+        background: "transparent",
+        color: "inherit",
+        borderRadius: RADIUS,
+        padding: "6px " + SPACE + "px",
+        font: "11px/1.5 " + TEXT_FONT,
+        opacity: 0.72,
+        cursor: "pointer",
+        margin: "0 0 " + SPACE + "px"
+      },
+      // The same line once conventions exist: quieter than the invitation — a
+      // count, and a click into the editor.
+      conventionsLine: {
+        display: "block",
+        width: "100%",
+        textAlign: "left",
+        border: "1px dashed " + BORDER,
+        background: "transparent",
+        color: "inherit",
+        borderRadius: RADIUS,
+        padding: "4px " + SPACE + "px",
+        font: "11px/1.5 " + TEXT_FONT,
+        opacity: 0.55,
+        cursor: "pointer",
+        margin: "0 0 " + SPACE + "px"
+      },
+      // ---- project extras: goal, folders / usage / name / archive row ----
+      extras: { marginTop: SPACE, display: "flex", flexDirection: "column", gap: 6 },
+      extrasRow: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 4, marginTop: 6 },
+      chipButton: {
+        border: "1px solid " + BORDER,
+        background: "transparent",
+        color: "inherit",
+        borderRadius: 999,
+        padding: "1px 8px",
+        fontSize: 11,
+        lineHeight: 1.5,
+        cursor: "pointer",
+        opacity: 0.8,
+        whiteSpace: "nowrap"
+      },
+      chipButtonDanger: {
+        border: "1px solid #E86A6A",
+        background: "transparent",
+        color: "#E86A6A",
+        borderRadius: 999,
+        padding: "1px 8px",
+        fontSize: 11,
+        lineHeight: 1.5,
+        cursor: "pointer",
+        whiteSpace: "nowrap"
+      },
+      chipLabel: {
+        fontSize: 11,
+        opacity: 0.5,
+        padding: "1px 8px",
+        border: "1px dashed " + BORDER,
+        borderRadius: 999,
+        whiteSpace: "nowrap"
+      },
+      goalBlock: { marginTop: SPACE },
+      goalInput: {
+        width: "100%",
+        boxSizing: "border-box",
+        border: "1px solid " + BORDER_STRONG,
+        background: "transparent",
+        color: "inherit",
+        borderRadius: 8,
+        padding: "4px " + SPACE + "px",
+        font: "inherit",
+        fontSize: 12,
+        lineHeight: 1.5,
+        resize: "vertical",
+        minHeight: 44
+      },
+      goalFoot: { display: "flex", alignItems: "center", gap: 6, marginTop: 4 },
+      goalHint: { flex: "1 1 auto", minWidth: 0, fontSize: 10, opacity: 0.5, lineHeight: 1.4 },
+      usageBody: {
+        marginTop: 6,
+        paddingTop: 6,
+        borderTop: "1px solid " + BORDER,
+        display: "flex",
+        flexDirection: "column",
+        gap: 4
+      },
+      usageTotalRow: { display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" },
+      usageTotalLabel: { fontSize: 12, fontWeight: 600 },
+      usageExact: { fontSize: 10, opacity: 0.45, fontFamily: MONO },
+      usageBuckets: { display: "flex", flexWrap: "wrap", gap: "2px 10px", fontSize: 10, opacity: 0.65 },
+      usageBucket: { whiteSpace: "nowrap" },
+      usageRow: { display: "flex", alignItems: "baseline", gap: 6, fontSize: 11 },
+      usageRowTitle: { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+      usageRowNumbers: { flex: "0 0 auto", fontFamily: MONO, fontSize: 10, opacity: 0.75, whiteSpace: "nowrap" },
+      extrasEditor: { marginTop: 6, display: "flex", flexDirection: "column", gap: 4 },
+      extrasLabel: { fontSize: 11, opacity: 0.6, display: "flex", flexDirection: "column", gap: 2 },
+      iconRow: { display: "flex", flexWrap: "wrap", gap: 4 },
+      iconChip: {
+        border: "1px solid " + BORDER,
+        background: "transparent",
+        color: "inherit",
+        borderRadius: 6,
+        padding: "3px 5px",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: 10,
+        lineHeight: 1.5,
+        cursor: "pointer",
+        fontFamily: MONO,
+        opacity: 0.65
+      },
+      iconChipOn: {
+        border: "1px solid " + ACCENT,
+        background: "transparent",
+        color: ACCENT,
+        borderRadius: 6,
+        padding: "3px 5px",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: 10,
+        lineHeight: 1.5,
+        cursor: "pointer",
+        fontFamily: MONO
+      },
       segmented: { display: "flex", alignItems: "center", gap: 4, flex: "0 0 auto" },
       segment: {
         border: "1px solid " + BORDER,
@@ -6511,6 +6996,331 @@ exports.inject = inject;
       );
     }
 
+    /** One monochrome project icon: the same 24×24 stroke dsh-threads draws. */
+    function ProjectIconGlyph(props) {
+      const size = typeof props.size === "number" ? props.size : 16;
+      return h(
+        "svg",
+        {
+          width: size,
+          height: size,
+          viewBox: "0 0 24 24",
+          fill: "none",
+          stroke: "currentColor",
+          strokeWidth: 1.6,
+          strokeLinecap: "round",
+          strokeLinejoin: "round",
+          "aria-hidden": props.label === undefined ? "true" : undefined,
+          "aria-label": props.label,
+          role: props.label === undefined ? undefined : "img",
+          style: props.style
+        },
+        props.title === undefined ? null : h("title", null, props.title),
+        h("path", { d: PROJECT_ICON_PATHS[props.id] ?? PROJECT_ICON_PATHS.folder })
+      );
+    }
+
+    // ---------- project extras: goal, folders entry, usage, name/icon, archive ----------
+    /**
+     * "你想做些什么？" — the project goal, in the board.
+     *
+     * It writes dsh-threads' own `project.goal` through that plugin's RPC, so
+     * `context_brief` and the injected goal section (src/prompts.js) all read the
+     * same field; there is no second goal anywhere.
+     */
+    function GoalEditor(props) {
+      const project = props.project;
+      const t = props.t;
+      const stored = String(project.goal ?? "");
+      const [draft, setDraft] = React.useState(stored);
+      const [busy, setBusy] = React.useState(false);
+      const [error, setError] = React.useState(null);
+      React.useEffect(() => {
+        setDraft(String(project.goal ?? ""));
+      }, [project.id, project.goal]);
+      const dirty = draft.trim() !== stored.trim();
+      const save = () => {
+        if (busy || !dirty) return;
+        setBusy(true);
+        setError(null);
+        callThreadsHost("projects.update", { id: project.id, goal: draft }).then(
+          () => {
+            setBusy(false);
+            // The goal is injected text: ask the host to rebuild it now, then
+            // re-read the board so the field shows what the record holds.
+            postRefresh().catch(() => {});
+            invalidateBoard();
+          },
+          (failure) => {
+            setBusy(false);
+            setError(messageOf(failure));
+          }
+        );
+      };
+      return h(
+        "div",
+        { style: S.goalBlock },
+        h("div", { style: S.subLabel }, t("goal.title")),
+        h("textarea", {
+          rows: 2,
+          style: S.goalInput,
+          value: draft,
+          maxLength: 400,
+          placeholder: t("goal.placeholder"),
+          "aria-label": t("goal.title"),
+          disabled: busy,
+          onChange: (event) => setDraft(String(event.target.value ?? "")),
+          onKeyDown: (event) => {
+            // Cmd/Ctrl+Enter saves; a bare Enter is a new line, as in Claude.
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+              event.preventDefault();
+              save();
+            }
+          }
+        }),
+        h(
+          "div",
+          { style: S.goalFoot },
+          h("span", { style: S.goalHint }, t("goal.hint")),
+          dirty
+            ? h("button", { type: "button", style: busy ? S.buttonDisabled : S.button, disabled: busy, onClick: save }, t("goal.save"))
+            : null
+        ),
+        error !== null ? h("div", { style: S.error }, t("goal.failed", { error })) : null
+      );
+    }
+
+    /**
+     * The "使用情况" body: one total with the four buckets, then one row per
+     * thread (output, total, share). Rows the host has not computed yet show an
+     * em dash — never a fake zero — and the background pass fills them in.
+     */
+    function UsagePanel(props) {
+      const usage = props.usage;
+      const t = props.t;
+      const total = usage.total;
+      const buckets = [
+        { label: t("usage.uncached"), value: total.uncached },
+        { label: t("usage.output"), value: total.output },
+        { label: t("usage.cacheRead"), value: total.cacheRead },
+        { label: t("usage.cacheWrite"), value: total.cacheWrite }
+      ];
+      return h(
+        "div",
+        { style: S.usageBody },
+        h(
+          "div",
+          { style: S.usageTotalRow },
+          h("span", { style: S.usageTotalLabel }, t("usage.total", { value: formatTokens(total.total) })),
+          h("span", { style: S.usageExact, title: t("usage.exact", { value: formatExact(total.total) }) }, formatExact(total.total))
+        ),
+        h(
+          "div",
+          { style: S.usageBuckets },
+          buckets.map((bucket) => h("span", { key: bucket.label, style: S.usageBucket }, bucket.label + " " + formatTokens(bucket.value)))
+        ),
+        usage.rows.length === 0
+          ? h("div", { style: S.hint }, t("usage.empty"))
+          : usage.rows.map((row) =>
+              h(
+                "div",
+                { key: row.sessionId, style: S.usageRow },
+                h("span", { style: S.usageRowTitle, title: row.title }, "#" + row.n + " " + row.title),
+                h(
+                  "span",
+                  {
+                    style: S.usageRowNumbers,
+                    title: row.usage === null ? "" : t("usage.exact", { value: formatExact(row.usage.total) })
+                  },
+                  row.usage === null
+                    ? "—"
+                    : t("usage.row", {
+                        output: formatTokens(row.usage.output),
+                        tokens: formatTokens(row.usage.total),
+                        share: formatShare(row.share)
+                      })
+                )
+              )
+            ),
+        usage.pending > 0 ? h("div", { style: S.hint }, t("usage.pending", { count: usage.pending })) : null,
+        h("div", { style: S.footnote }, t("usage.footnote"))
+      );
+    }
+
+    /**
+     * The current project's extras row, right under its title.
+     *
+     * Goal, folder management entry, usage, name/icon and archive — every write
+     * goes through the owner: dsh-threads' RPC for its record, the host's folder
+     * route for mounts. Redundant on purpose (the settings page has the same
+     * entries); nothing here is a second source of truth.
+     */
+    function CurrentProjectExtras(props) {
+      const project = props.project;
+      const t = props.t;
+      const usage = props.usage;
+      const [editing, setEditing] = React.useState(false);
+      const [usageOpen, setUsageOpen] = React.useState(false);
+      const [name, setName] = React.useState(String(project.title ?? ""));
+      const [busy, setBusy] = React.useState(false);
+      const [error, setError] = React.useState(null);
+      const [confirmArchive, setConfirmArchive] = React.useState(false);
+      React.useEffect(() => {
+        setName(String(project.title ?? ""));
+      }, [project.id, project.title]);
+      // While the host is still computing usage for some threads, ask it again a
+      // moment later. Nothing blocks: the panel is fully usable in between.
+      React.useEffect(() => {
+        if (!(usage.pending > 0)) return undefined;
+        const timer = setTimeout(() => invalidateBoard(), 1500);
+        return () => clearTimeout(timer);
+      }, [usage.pending, usage.projectId]);
+      const folders = Array.isArray(project.extraFolders) ? project.extraFolders.length : 0;
+      const run = (task) => {
+        if (busy) return;
+        setBusy(true);
+        setError(null);
+        task().then(
+          () => {
+            setBusy(false);
+            postRefresh().catch(() => {});
+            invalidateBoard();
+          },
+          (failure) => {
+            setBusy(false);
+            setError(messageOf(failure));
+          }
+        );
+      };
+      const saveName = () => {
+        const title = name.trim();
+        if (title.length === 0) return;
+        run(() => callThreadsHost("projects.update", { id: project.id, title }));
+        setEditing(false);
+      };
+      const pickIcon = (icon) => run(() => callThreadsHost("projects.update", { id: project.id, icon }));
+      const archive = () => {
+        if (!confirmArchive) {
+          setConfirmArchive(true);
+          return;
+        }
+        setConfirmArchive(false);
+        run(() => callThreadsHost("projects.archive", { id: project.id }));
+      };
+      return h(
+        "div",
+        { style: S.extras },
+        h(GoalEditor, { project, t }),
+        h(
+          "div",
+          { style: S.extrasRow },
+          h(
+            "button",
+            {
+              type: "button",
+              style: S.chipButton,
+              title: t("dialog.change"),
+              onClick: () => dialogStore.showProject(project, { sandboxAvailable: props.sandboxAvailable === true })
+            },
+            t("extras.folders", { count: folders })
+          ),
+          h(
+            "button",
+            { type: "button", style: S.chipButton, "aria-expanded": editing, onClick: () => setEditing(!editing) },
+            t("extras.edit")
+          ),
+          h(
+            "button",
+            { type: "button", style: S.chipButton, "aria-expanded": usageOpen, onClick: () => setUsageOpen(!usageOpen) },
+            t("usage.title") + (usageOpen ? " ▾" : " ▸")
+          ),
+          project.archived === true
+            ? h("span", { style: S.chipLabel }, t("extras.archived"))
+            : h(
+                "button",
+                {
+                  type: "button",
+                  style: confirmArchive ? S.chipButtonDanger : S.chipButton,
+                  disabled: busy,
+                  onClick: archive
+                },
+                confirmArchive ? t("extras.archiveConfirm") : t("extras.archive")
+              ),
+          confirmArchive
+            ? h("button", { type: "button", style: S.ghost, onClick: () => setConfirmArchive(false) }, t("extras.cancel"))
+            : null
+        ),
+        confirmArchive ? h("div", { style: S.hint }, t("extras.archiveHint")) : null,
+        editing
+          ? h(
+              "div",
+              { style: S.extrasEditor },
+              h(
+                "label",
+                { style: S.extrasLabel },
+                t("extras.nameLabel"),
+                h("input", {
+                  type: "text",
+                  style: S.input,
+                  value: name,
+                  maxLength: 60,
+                  onChange: (event) => setName(String(event.target.value ?? "")),
+                  onKeyDown: (event) => {
+                    if (event.key === "Enter") saveName();
+                  }
+                })
+              ),
+              h("div", { style: S.extrasLabel }, t("extras.iconLabel")),
+              h(
+                "div",
+                { style: S.iconRow },
+                // "folder" is dsh-threads' "no choice": picking it returns the
+                // project to the stable hash, so it is offered as 自动 / Automatic.
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    style: project.icon === "folder" ? S.iconChipOn : S.iconChip,
+                    title: t("extras.iconAuto"),
+                    "aria-label": t("extras.iconAuto"),
+                    "aria-pressed": project.icon === "folder",
+                    onClick: () => pickIcon("folder")
+                  },
+                  h(ProjectIconGlyph, { id: "folder", size: 16 })
+                ),
+                PROJECT_ICON_CHOICES.map((icon) =>
+                  h(
+                    "button",
+                    {
+                      key: icon,
+                      type: "button",
+                      style: icon === project.icon ? S.iconChipOn : S.iconChip,
+                      title: icon,
+                      "aria-label": icon,
+                      "aria-pressed": icon === project.icon,
+                      onClick: () => pickIcon(icon)
+                    },
+                    h(ProjectIconGlyph, { id: icon, size: 16 })
+                  )
+                )
+              ),
+              h(
+                "div",
+                { style: S.extrasRow },
+                h(
+                  "button",
+                  { type: "button", style: busy ? S.buttonDisabled : S.button, disabled: busy || name.trim().length === 0, onClick: saveName },
+                  t("extras.save")
+                ),
+                h("button", { type: "button", style: S.ghost, onClick: () => setEditing(false) }, t("extras.cancel"))
+              )
+            )
+          : null,
+        usageOpen ? h(UsagePanel, { usage, t }) : null,
+        error !== null ? h("div", { style: S.error }, t("extras.failed", { error })) : null
+      );
+    }
+
     // ---------- project card ----------
     /**
      * One project. The current project gets the accent rail and its folder block;
@@ -6568,7 +7378,19 @@ exports.inject = inject;
               h(
                 "div",
                 { style: S.cardTitleBox },
-                h("div", { style: S.cardTitle, title: project.title || "" }, project.title || ""),
+                h(
+                  "div",
+                  { style: S.cardTitleRow },
+                  // The manual icon wins; without one a stable hash picks from the
+                  // same monochrome set (folder excluded) — see projectIconId().
+                  h(ProjectIconGlyph, {
+                    id: projectIconId(project),
+                    size: 15,
+                    style: S.cardIcon,
+                    title: project.icon !== "folder" && project.icon ? project.icon : t("extras.iconAuto")
+                  }),
+                  h("div", { style: S.cardTitle, title: project.title || "" }, project.title || "")
+                ),
                 h("div", { style: S.path, title: project.folder || "" }, project.folder || t("folders.unknown")),
                 meta
               ),
@@ -6597,6 +7419,9 @@ exports.inject = inject;
                 )
               )
             ),
+            // Goal, folders / usage / name / archive row, then the folder block:
+            // the board is the project's own page, so these live here first.
+            props.extras === undefined || props.extras === null ? null : props.extras,
             h(CurrentProjectFolders, { project, onChanged: props.onChanged, sandboxAvailable: props.sandboxAvailable }),
             body
           )
@@ -6766,6 +7591,20 @@ exports.inject = inject;
       const state = boardState(data);
       const versionWarning = threadsVersionWarning(data.threads);
       const now = Date.now();
+      // The board is the primary entry for the project's conventions: one line,
+      // an invitation when there are none and a count when there are. Both open
+      // the same editor the ⚙ section hosts (redundant entries, one component).
+      const conventionLine = conventionsLine(data);
+      const usage = usageBlock(data.usage);
+      const openConventions = (event) => {
+        let rect = null;
+        try {
+          rect = typeof event?.currentTarget?.getBoundingClientRect === "function" ? event.currentTarget.getBoundingClientRect() : null;
+        } catch {
+          rect = null;
+        }
+        panelStore.show(rect, "settings", "conventions");
+      };
 
       const sectionLabel =
         grouped.current !== null
@@ -6802,6 +7641,20 @@ exports.inject = inject;
           versionWarning === null
             ? null
             : h("div", { style: S.warn }, t("board.versionWarn", { version: versionWarning, baseline: THREADS_BASELINE })),
+          state === "board" && conventionLine !== null
+            ? h(
+                "button",
+                {
+                  type: "button",
+                  style: conventionLine.mode === "empty" ? S.conventionsHint : S.conventionsLine,
+                  title: t("conventions.title"),
+                  onClick: openConventions
+                },
+                conventionLine.mode === "empty"
+                  ? t("conventions.hintBoard")
+                  : t("conventions.lineCount", { count: conventionLine.count })
+              )
+            : null,
           board.loading && total === 0 ? h("div", { style: S.emptyLine }, t("board.loading")) : null,
           !board.loading && board.error === null && state === "no-threads"
             ? h(NoThreadsNotice, {
@@ -6824,7 +7677,14 @@ exports.inject = inject;
                 lang,
                 now,
                 sandboxAvailable: data.sandbox.available === true,
-                onChanged: board.refresh
+                onChanged: board.refresh,
+                // The board's own entries: goal, folders, usage, name/icon, archive.
+                extras: h(CurrentProjectExtras, {
+                  project: grouped.current,
+                  usage,
+                  lang,
+                  sandboxAvailable: data.sandbox.available === true
+                })
               })
             : null,
           state === "board" && total > 0 ? h(SectionBar, { label: sectionLabel }) : null,
@@ -7065,6 +7925,116 @@ exports.inject = inject;
       return h("div", { style: S.settingRow }, h("span", { style: S.settingLabel }, props.label), props.control);
     }
 
+    /**
+     * "项目约定 / Project conventions": the editable entry for the one thing this
+     * plugin injects into every session.
+     *
+     * It edits the CURRENT project's knowledge base documents — the same file
+     * `kb_add` and `/hub add` write and `kbSectionText()` reads. There is no
+     * second list: the rows come from the board snapshot, a write invalidates
+     * that snapshot, and the host rebuilds the injected text.
+     */
+    function ConventionsSection(props) {
+      const t = props.t;
+      const conventions = props.conventions;
+      const items = conventions.items;
+      const hasProject = conventions.projectId !== null;
+      const [draft, setDraft] = React.useState("");
+      const [busy, setBusy] = React.useState(false);
+      const [error, setError] = React.useState(null);
+      const examples = [t("conventions.example1"), t("conventions.example2"), t("conventions.example3")];
+
+      const write = (body) => {
+        if (busy || !hasProject) return;
+        setBusy(true);
+        setError(null);
+        postConventions({ projectId: conventions.projectId, ...body }).then(
+          () => {
+            setBusy(false);
+            setDraft("");
+            // The rows and the board's empty hint both come from the snapshot.
+            invalidateBoard();
+          },
+          (failure) => {
+            setBusy(false);
+            setError(messageOf(failure));
+          }
+        );
+      };
+
+      const add = () => write({ action: "add", text: draft });
+      const remove = (id) => write({ action: "remove", id });
+      const canAdd = hasProject && draft.trim().length > 0 && !busy;
+
+      return h(
+        "div",
+        { id: CONVENTIONS_ANCHOR_ID, style: S.conventionsSection },
+        h(
+          "div",
+          { style: S.sectionHead },
+          h("span", { style: S.sectionHeadTitle }, t("conventions.title")),
+          h("span", { style: S.badge }, t("conventions.count", { count: items.length }))
+        ),
+        h("div", { style: S.hint }, hasProject ? t("conventions.hint") : t("conventions.noProject")),
+        hasProject && conventions.projectTitle !== null
+          ? h("div", { style: S.hint }, t("conventions.project", { title: conventions.projectTitle }))
+          : null,
+        items.length === 0
+          ? h("div", { style: S.hint }, t("conventions.empty") + " " + t("conventions.emptyHint"))
+          : items.map((item) =>
+              h(
+                "div",
+                { key: item.id, style: S.conventionsRow },
+                h("span", { style: S.conventionsText, title: item.preview || item.title }, item.title || item.preview || item.id),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    style: S.conventionsRemove,
+                    title: t("conventions.remove"),
+                    "aria-label": t("conventions.remove"),
+                    disabled: busy || !hasProject,
+                    onClick: () => remove(item.id)
+                  },
+                  "✕"
+                )
+              )
+            ),
+        hasProject && items.length === 0
+          ? h(
+              "div",
+              { style: S.conventionsExamples },
+              examples.map((example, index) =>
+                h("button", { key: "example-" + index, type: "button", style: S.chip, onClick: () => setDraft(example) }, example)
+              )
+            )
+          : null,
+        hasProject
+          ? h(
+              "div",
+              { style: S.conventionsInputRow },
+              h("input", {
+                type: "text",
+                style: S.input,
+                value: draft,
+                placeholder: t("conventions.placeholder"),
+                disabled: busy,
+                onChange: (event) => setDraft(String(event.target.value ?? "")),
+                onKeyDown: (event) => {
+                  if (event.key === "Enter") add();
+                }
+              }),
+              h(
+                "button",
+                { type: "button", style: canAdd ? S.button : S.buttonDisabled, disabled: !canAdd, onClick: add },
+                t("conventions.add")
+              )
+            )
+          : null,
+        error !== null ? h("div", { style: S.panelError }, t("conventions.failed", { error })) : null
+      );
+    }
+
     function SettingsPanelBody(props) {
       const state = props.state;
       const settings = props.settings;
@@ -7076,6 +8046,23 @@ exports.inject = inject;
       const right = anchor !== null && anchor !== undefined ? Math.max(12, Math.round(viewportWidth() - anchor.right)) : 12;
       const maxHeight = Math.max(240, viewportHeight() - top - 12);
       const busy = settings.saving === true;
+      // The conventions editor reads the same snapshot as the board tab: one
+      // fetch, and a write on either surface refreshes both.
+      const board = useBoard();
+      const conventions = conventionsBlock(board.data.conventions);
+      React.useEffect(() => {
+        if (state.focus !== "conventions") return;
+        // A deep link from the board's hint reveals the section instead of
+        // leaving the user to find it in the popover body.
+        try {
+          const node = typeof document !== "undefined" ? document.getElementById(CONVENTIONS_ANCHOR_ID) : null;
+          if (node !== null && node !== undefined && typeof node.scrollIntoView === "function") {
+            node.scrollIntoView({ block: "nearest" });
+          }
+        } catch (error) {
+          warn("cannot reveal the conventions section", error);
+        }
+      }, [state.focus]);
       const set = (patch) => {
         settingsStore.patch(patch).catch(() => {
           // the row shows the error from the store; nothing else to do here
@@ -7171,6 +8158,7 @@ exports.inject = inject;
                     onChange: (value) => set({ sort: value })
                   })
                 }),
+                h(ConventionsSection, { t, conventions }),
                 h("div", { style: S.divider }),
                 h("button", { type: "button", style: S.link, onClick: () => panelStore.setView("manage") }, t("panel.manage")),
                 settings.error !== null ? h("div", { style: S.panelError }, t("panel.failed", { error: settings.error })) : null
@@ -7596,6 +8584,17 @@ exports.inject = inject;
         dialogStore,
         emptyBoard,
         boardState,
+        conventionsBlock,
+        formatTokens,
+        formatExact,
+        formatShare,
+        bucketBlock,
+        usageBlock,
+        projectIconId,
+        PROJECT_ICON_IDS,
+        PROJECT_ICON_CHOICES,
+        conventionsLine,
+        CONVENTIONS_ANCHOR_ID,
         threadsVersionWarning,
         installView,
         installFailureText,

@@ -3504,7 +3504,7 @@ body,[class*="dsht-"]{
    the host's variables, with the 0.2.1 values as fallbacks, so the icons, titles and the "+" line up
    with the workspace list on both. */
 .dsht-panel-icon{display:inline-flex}
-.dsht-side{flex:none;display:flex;flex-direction:column;min-height:0;max-height:42%;margin-bottom:4px}
+.dsht-side{flex:none;display:flex;flex-direction:column;min-height:0;margin-bottom:4px}/* [sidebar-flow] */
 .dsht-side-head{box-sizing:border-box;flex:none;display:flex;align-items:center;gap:4px;height:36px;margin:2px calc(8px - var(--dsh-sidebar-inline-padding,12px)) 4px 0;padding-left:calc(var(--dsh-sidebar-row-padding,5px) - 1px);color:var(--dsw-alias-label-tertiary)}
 .dsht-side-label{flex:1;min-width:0;display:inline-flex;align-items:center;gap:4px;height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;font-size:14px;line-height:20px;text-align:left;cursor:pointer}
 .dsht-side-label svg{flex:none;opacity:0;transition:opacity .12s var(--dsht-ease),transform .15s var(--dsht-ease)}
@@ -3512,7 +3512,7 @@ body,[class*="dsht-"]{
 .dsht-side-label:focus-visible,.dsht-side-icon:focus-visible,.dsht-side-more:focus-visible{outline:2px solid var(--dsht-ring);outline-offset:-2px;border-radius:var(--dsw-radius-sm,6px)}
 .dsht-side-icon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--dsw-radius-sm,6px);background:none;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .dsht-side-icon:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.dsht-side-list{display:flex;flex-direction:column;min-height:0;overflow-y:auto}
+.dsht-side-list{display:flex;flex-direction:column;min-height:0;overflow:visible}/* [sidebar-flow] */
 .dsht-side-row{box-sizing:border-box;flex:none;display:flex;align-items:center;height:32px;padding:0 calc(20px - var(--dsh-sidebar-inline-padding,12px));border-radius:var(--dsw-radius-md,10px);color:var(--dsw-alias-label-primary);cursor:pointer;user-select:none}
 .dsht-side-row:hover,.dsht-side-row.is-selected,.dsht-side-row.is-menu-open{background:var(--dsw-alias-interactive-bg-hover)}
 .dsht-side-row:focus-visible{outline:2px solid var(--dsht-ring);outline-offset:-2px}

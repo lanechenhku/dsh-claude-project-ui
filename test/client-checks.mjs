@@ -186,6 +186,9 @@ export async function runClientChecks(check, clientPath) {
   const { TAB_ID, OVERLAY_ID, SETTINGS_SECTION_ID, NS, threadsVersionWarning, THREADS_BASELINE } = helpers;
   const { resolveLanguage, normalizeClientSettings, sameSettings, SETTINGS_DEFAULTS, settingsStore, panelStore } = helpers;
   const { pickFolderFrom, pickerAvailableFrom, pickerAvailable } = helpers;
+  const { conventionsBlock, conventionsLine, CONVENTIONS_ANCHOR_ID } = helpers;
+  const { formatTokens, formatExact, formatShare, bucketBlock, usageBlock } = helpers;
+  const { projectIconId, PROJECT_ICON_IDS, PROJECT_ICON_CHOICES } = helpers;
 
   /**
    * src/client.js without the vendored upstream block.
@@ -289,6 +292,198 @@ export async function runClientChecks(check, clientPath) {
     for (const [lang, table] of Object.entries(MESSAGES)) {
       for (const key of ["board.noThreads.title", "board.noThreads.body", "board.noThreads.works", "board.noThreads.hint", "board.noThreads.leftover"]) {
         if (typeof table[key] !== "string") throw new Error(lang + " is missing " + key);
+      }
+    }
+  });
+
+
+  check("conventions: the board line has two states, and neither fires without a project", () => {
+    const project = { id: "p", title: "P", folder: "/tmp/p", threads: [], tasks: [] };
+    const snapshot = (count) => ({
+      projects: [project],
+      currentProjectId: "p",
+      conventions: { projectId: "p", items: Array.from({ length: count }, (_, index) => ({ id: "k-" + index, title: "x" })) }
+    });
+    // No current project: there is nothing to write a convention FOR, so the
+    // board stays quiet instead of pointing at an editor with no target.
+    if (conventionsLine({ projects: [project], currentProjectId: null, conventions: { projectId: null, items: [] } }) !== null) {
+      throw new Error("a line without a current project points at an editor with no target");
+    }
+    // No conventions: the invitation.
+    const empty = conventionsLine(snapshot(0));
+    if (empty === null || empty.mode !== "empty") throw new Error("an empty list must show the invitation line");
+    // With conventions: the count, and the same click into the editor.
+    const counted = conventionsLine(snapshot(3));
+    if (counted === null || counted.mode !== "count" || counted.count !== 3) {
+      throw new Error("a non-empty list must show how many: " + JSON.stringify(counted));
+    }
+    // A host that has not sent the block yet must not hang a line off it.
+    if (conventionsLine({ projects: [project], currentProjectId: "p" }) !== null) {
+      throw new Error("a missing conventions block must not show the line");
+    }
+    // A block for another project is not this project's list.
+    if (conventionsLine({ projects: [project], currentProjectId: "p", conventions: { projectId: "q", items: [] } }) !== null) {
+      throw new Error("another project's block must not drive this board");
+    }
+    if (conventionsLine(emptyBoard()) !== null) throw new Error("the pre-load snapshot showed the line");
+    // The block is normalised: junk entries never reach the list.
+    const junk = conventionsBlock({ projectId: "p", items: [{ id: "k-1", title: "t" }, null, { title: "no id" }] });
+    if (junk.items.length !== 1 || junk.items[0].id !== "k-1") throw new Error("conventionsBlock kept junk entries");
+    if (conventionsBlock(null).projectId !== null) throw new Error("a missing block must read as empty");
+    if (emptyBoard().conventions.items.length !== 0) throw new Error("emptyBoard lost its conventions block");
+  });
+
+  check("conventions: the editor opens from the hint, and the examples fill the input", () => {
+    // The board's line is a deep link: it opens the popover AT that section.
+    panelStore.show({ bottom: 40, right: 300 }, "settings", "conventions");
+    if (panelStore.getSnapshot().focus !== "conventions") throw new Error("the deep link did not ask for the section");
+    // Switching views by hand clears it, so the section does not jump again.
+    panelStore.setView("manage");
+    if (panelStore.getSnapshot().focus !== null) throw new Error("the deep link survived a manual switch");
+    panelStore.setView("settings");
+    if (panelStore.getSnapshot().focus !== null) throw new Error("the deep link came back");
+    panelStore.hide();
+    // A plain open starts at the top of the popover.
+    panelStore.show(null);
+    if (panelStore.getSnapshot().focus !== null) throw new Error("a plain open inherited a deep link");
+    panelStore.hide();
+
+    const source = ourSource();
+    if (!source.includes("h(ConventionsSection, { t, conventions })")) throw new Error("the ⚙ popover does not render the conventions editor");
+    if (!source.includes("id: CONVENTIONS_ANCHOR_ID")) throw new Error("the section does not carry the anchor id");
+    if (!/document\.getElementById\(CONVENTIONS_ANCHOR_ID\)/.test(source)) throw new Error("the deep link does not scroll to the section");
+    // The board is the primary entry: one line in both states, and both open the
+    // editor. The ⚙ section stays as the second entry (redundant by request).
+    if (!/conventionsLine\(data\)/.test(source)) throw new Error("the board does not read the two-state line helper");
+    if (!source.includes('conventionLine.mode === "empty"')) throw new Error("the board does not tell the two states apart");
+    if (!source.includes('t("conventions.hintBoard")')) throw new Error("the board lost the empty-state invitation");
+    if (!source.includes('t("conventions.lineCount", { count: conventionLine.count })')) throw new Error("the board does not show the count");
+    if (!/panelStore\.show\(rect, "settings", "conventions"\)/.test(source)) throw new Error("the board line does not open the settings section");
+    // The only write path is the host route; the client never touches storage.
+    if (!/postConventions\(\{ projectId: conventions\.projectId/.test(source)) throw new Error("the editor does not post to the conventions route");
+    if (CONVENTIONS_ANCHOR_ID !== "project-hub-conventions") throw new Error("the anchor id moved: " + CONVENTIONS_ANCHOR_ID);
+    // Three examples exist in both languages: the empty state is one click from usable.
+    for (const key of ["conventions.example1", "conventions.example2", "conventions.example3"]) {
+      for (const [lang, table] of Object.entries(MESSAGES)) {
+        if (typeof table[key] !== "string" || table[key].length === 0) throw new Error(lang + " is missing " + key);
+      }
+    }
+  });
+
+
+  check("project extras: token numbers read as 万/亿, with the exact count beside them", () => {
+    // Below ten thousand the plain digits are clearer than a unit.
+    if (formatTokens(0) !== "0" || formatTokens(9999) !== "9999") throw new Error("small counts lost their digits");
+    if (formatTokens(10000) !== "1万") throw new Error("10000 = " + formatTokens(10000));
+    if (formatTokens(12345) !== "1.2万") throw new Error("12345 = " + formatTokens(12345));
+    if (formatTokens(123456789) !== "1.2亿") throw new Error("123456789 = " + formatTokens(123456789));
+    // Junk never renders NaN in the panel.
+    if (formatTokens(null) !== "0" || formatTokens(Number.NaN) !== "0") throw new Error("junk tokens did not read as zero");
+    if (formatExact(1234567) !== "1,234,567") throw new Error("exact grouping: " + formatExact(1234567));
+    if (formatExact(0) !== "0") throw new Error("exact zero");
+    // Shares are percentages; an unknown share is an em dash, not 0%.
+    if (formatShare(1000 / 1100) !== "91%") throw new Error("share: " + formatShare(1000 / 1100));
+    if (formatShare(0.005) !== "0.5%") throw new Error("small share: " + formatShare(0.005));
+    if (formatShare(null) !== "—") throw new Error("an unknown share must be an em dash");
+    // The bucket set is repaired, not trusted: missing sums are recomputed.
+    const full = bucketBlock({ uncached: 1, cacheRead: 2, cacheWrite: 3, output: 4 });
+    if (full.input !== 6 || full.total !== 10) throw new Error("bucket sums: " + JSON.stringify(full));
+    const partial = bucketBlock({ input: 5, output: 1 });
+    if (partial.total !== 6) throw new Error("a missing total was not recomputed");
+    if (bucketBlock(null).total !== 0) throw new Error("an empty bucket set must be zero");
+  });
+
+  check("project extras: the usage block keeps its shape and never invents numbers", () => {
+    const empty = usageBlock(null);
+    if (empty.projectId !== null || empty.rows.length !== 0 || empty.total.total !== 0 || empty.pending !== 0) {
+      throw new Error("an unknown usage block must be empty");
+    }
+    const block = usageBlock({
+      projectId: "p",
+      pending: 2.7,
+      total: { uncached: 10, output: 5 },
+      rows: [
+        { sessionId: "s1", n: 1, title: "one", usage: { uncached: 10, cacheRead: 0, cacheWrite: 0, output: 5 }, share: 0.5 },
+        { sessionId: "s2", n: 2, title: "two", usage: null, share: null },
+        null,
+        { n: 3, title: "no session id" }
+      ]
+    });
+    if (block.pending !== 2) throw new Error("pending was not truncated: " + block.pending);
+    if (block.rows.length !== 2) throw new Error("junk rows leaked into the list");
+    if (block.rows[0].usage.total !== 15) throw new Error("a row's total was not summed");
+    if (block.rows[1].usage !== null) throw new Error("a missing row must stay null (the panel draws an em dash)");
+    if (block.total.total !== 15) throw new Error("the project total: " + block.total.total);
+  });
+
+
+  check("project icons: the monochrome id set, manual choice first, stable hash after", () => {
+    if (!PROJECT_ICON_IDS.includes("folder")) throw new Error("the 'no choice' default is not part of the set");
+    if (PROJECT_ICON_CHOICES.includes("folder")) throw new Error("the hash fallback must exclude folder");
+    if (PROJECT_ICON_CHOICES.length < 6) throw new Error("too few icons to pick from");
+    // Ids, not emoji: every value is the id dsh-threads stores.
+    for (const id of PROJECT_ICON_IDS) {
+      if (!/^[a-z]+$/.test(id)) throw new Error("not a monochrome icon id: " + id);
+    }
+    // A manual choice wins for every id in the pickable set.
+    for (const id of PROJECT_ICON_CHOICES) {
+      if (projectIconId({ id: "p1", icon: id }) !== id) throw new Error("a manual icon was ignored: " + id);
+    }
+    // "folder" means "no choice": the fallback takes over and never returns folder.
+    if (projectIconId({ id: "p1", icon: "folder" }) === "folder") throw new Error("the fallback returned folder");
+    if (projectIconId({ id: "p1", icon: "not-an-icon" }) === "folder") throw new Error("an unknown icon must fall back");
+    if (!PROJECT_ICON_CHOICES.includes(projectIconId({ id: "p1", icon: "not-an-icon" }))) {
+      throw new Error("an unknown icon fell outside the id set");
+    }
+    // The same project always lands on the same icon (no flicker between opens).
+    for (let index = 0; index < 20; index += 1) {
+      const project = { id: "project-" + index, title: "T" + index };
+      const first = projectIconId(project);
+      if (first !== projectIconId(project)) throw new Error("the hash is not stable");
+      if (!PROJECT_ICON_CHOICES.includes(first)) throw new Error("the hash left the set: " + first);
+    }
+    // Different projects spread over the set instead of all sharing one icon.
+    const seen = new Set(Array.from({ length: 64 }, (_, index) => projectIconId({ id: "project-" + index })));
+    if (seen.size < 4) throw new Error("the hash collapses to " + seen.size + " icons");
+    // The source must draw those exact ids (SVG paths), never an emoji.
+    const source = ourSource();
+    if (!/h\(ProjectIconGlyph, \{\s*id: projectIconId\(project\)/.test(source)) throw new Error("the card does not draw the project icon");
+    if (!source.includes('h(ProjectIconGlyph, { id: icon, size: 16 })')) throw new Error("the picker does not draw the monochrome glyphs");
+    if (/[\u{1F300}-\u{1FAFF}]/u.test(source)) throw new Error("an emoji leaked into the panel");
+  });
+
+  check("project extras: goal, folders, usage, name/icon and archive are wired", () => {
+    const source = ourSource();
+    // The goal field: a multiline editor with Claude's placeholder, saved through
+    // dsh-threads' own RPC (never its storage file).
+    if (!source.includes('t("goal.placeholder")')) throw new Error("the goal field lost its placeholder");
+    if (!source.includes('callThreadsHost("projects.update", { id: project.id, goal: draft })')) {
+      throw new Error("the goal is not saved through dsh-threads' API");
+    }
+    // The extras are rendered inside the current project card, in one place.
+    if (!source.includes("extras: h(CurrentProjectExtras,")) throw new Error("the board does not render the extras");
+    if (!source.includes("props.extras === undefined || props.extras === null ? null : props.extras")) {
+      throw new Error("the project card does not render the extras");
+    }
+    // Folders: one prominent row that opens the existing dialog.
+    if (!source.includes('t("extras.folders", { count: folders })')) throw new Error("the folders row is missing");
+    if (!/dialogStore\.showProject\(project, \{ sandboxAvailable: props\.sandboxAvailable === true \}\)/.test(source)) {
+      throw new Error("the folders row does not open the folder dialog");
+    }
+    // Usage: a toggle, one row per thread, an em dash for a missing number.
+    if (!source.includes("h(UsagePanel, { usage, t })")) throw new Error("the usage panel is not rendered");
+    if (!source.includes('t("usage.row",')) throw new Error("a usage row does not render output/tokens/share");
+    // Name/icon/archive go through the plugin that owns the record.
+    if (!source.includes('callThreadsHost("projects.update", { id: project.id, title })')) throw new Error("rename is not wired");
+    if (!source.includes('callThreadsHost("projects.update", { id: project.id, icon })')) throw new Error("the icon is not wired");
+    if (!source.includes('callThreadsHost("projects.archive", { id: project.id })')) throw new Error("archive is not wired");
+    if (!/const archive = \(\) => \{[\s\S]{0,120}setConfirmArchive\(true\)/.test(source)) {
+      throw new Error("archive must ask before it acts");
+    }
+    // And the two copies of its label exist in both languages.
+    for (const lang of Object.keys(MESSAGES)) {
+      for (const key of ["goal.placeholder", "goal.save", "usage.title", "usage.total", "usage.row", "extras.folders", "extras.archiveConfirm"]) {
+        if (typeof MESSAGES[lang][key] !== "string") throw new Error(lang + " is missing " + key);
       }
     }
   });

@@ -14,11 +14,14 @@ import {
   DIGEST_ORDER,
   FOLDERS_ORDER,
   FOLDERS_SECTION,
+  GOAL_ORDER,
+  GOAL_SECTION,
   KB_SECTION,
   SECTION_ORDER,
   boardSectionText,
   digestSectionText,
   foldersSectionText,
+  goalSectionText,
   kbSectionText
 } from "./prompts.js";
 import { addFolder, grantFolders, loadFolders, loadFoldersSync, removeFolder } from "./folders.js";
@@ -26,6 +29,8 @@ import { defaultWorkspaceStorage, setMainFolder, setWorkspaceFolder } from "./ma
 import { listWorkspaces, workspaceRows } from "./workspaces.js";
 import { loadSettings, saveSettings } from "./settings.js";
 import { kbIndexText, loadKb, loadKbSync } from "./kb.js";
+import { addConvention, conventionsOf, removeConvention } from "./conventions.js";
+import { usageSnapshot } from "./usage.js";
 import { boardContextText, boardView, convergeThreads, loadBoard, loadBoardSync } from "./board.js";
 import { digestText, eventsOf, loadNotes, loadNotesSync } from "./digest.js";
 import { probeThreads, profileInstallState, readInstalledVersion, registrySignal, threadsCapability } from "./threads-probe.js";
@@ -121,6 +126,20 @@ export async function apply(ctx, config) {
   // Set once any session actually received a grant, so a service reachable
   // from a session scope but not from this plugin's scope still counts.
   let sandboxSeen = false;
+  // The session-query service is asked for at runtime instead of being listed in
+  // `inject`: a host without it (an older DSH, a stub) must still load this
+  // plugin, and Cordis refuses ctx.get for a service the plugin did not inject.
+  // The usage backfill reads cold sessions through this scope (src/usage.js).
+  let sessionQueryScope = null;
+  try {
+    if (typeof ctx.inject === "function") {
+      ctx.inject(["sessionQuery"], (scope) => {
+        sessionQueryScope = scope;
+      });
+    }
+  } catch (error) {
+    warn("cannot ask for the session query service: " + String(error));
+  }
   const runtime = {
     config: resolved,
     store,
@@ -146,7 +165,22 @@ export async function apply(ctx, config) {
     // plugin, and the panel shows the manual path instead of an install button.
     pluginManager: () => lookupService(ctx, "pluginManager"),
     // The running profile's directory and name: what the manager would write into.
-    profileContext: () => lookupService(ctx, "profileContext")
+    profileContext: () => lookupService(ctx, "profileContext"),
+    // The service that can still read a cold session (src/usage.js): it is the
+    // only way an old thread's tokenUsage projection gets computed, and the
+    // panel must never wait for it.
+    sessionQuery: () => {
+      try {
+        if (sessionQueryScope !== null && typeof sessionQueryScope.get === "function") {
+          const found = sessionQueryScope.get("sessionQuery");
+          if (found !== undefined && found !== null) return found;
+        }
+      } catch {
+        // a disposed scope is not an error: fall through to the lazy lookup
+      }
+      return lookupService(ctx, "sessionQuery");
+    },
+    sessionController: () => lookupService(ctx, "sessionController")
   };
 
   // Panel preferences (this plugin's own file, never dsh-threads' storage). The
@@ -239,6 +273,8 @@ export async function apply(ctx, config) {
   const BOARD_ROUTE = "/project-hub/board";
   const FOLDERS_ROUTE = "/project-hub/folders";
   const SETTINGS_ROUTE = "/project-hub/settings";
+  const CONVENTIONS_ROUTE = "/project-hub/conventions";
+  const REFRESH_ROUTE = "/project-hub/refresh";
   const THREADS_INSTALL_ROUTE = "/project-hub/threads-install";
   const readBody = (req) =>
     new Promise((resolve, reject) => {
@@ -291,6 +327,12 @@ export async function apply(ctx, config) {
         id: project.id,
         title: project.title,
         folder: project.folder,
+        // The goal and the icon live on dsh-threads' project record; the panel
+        // edits them through that plugin's own API (api/dsh-threads), never by
+        // rewriting its storage file.
+        goal: project.goal,
+        icon: project.icon,
+        archived: project.archived === true,
         // Which workspace record places this project's new sessions; the
         // settings page pairs the two and refuses to edit them apart.
         workspaceId: project.workspaceId,
@@ -324,6 +366,33 @@ export async function apply(ctx, config) {
         warn("cannot resolve the asking session " + asking + ": " + String(error));
       }
     }
+    // The panel's convention editor edits the CURRENT project only: that is the
+    // project a user means when they open ⚙ next to a conversation. The entries
+    // are the knowledge base itself (src/conventions.js), so this list carries
+    // ids, titles and previews — never the documents' full text.
+    let conventions = { projectId: null, projectTitle: null, items: [] };
+    if (currentProjectId !== null) {
+      const current = out.find((project) => project.id === currentProjectId);
+      if (current !== undefined) {
+        conventions = {
+          projectId: current.id,
+          projectTitle: current.title,
+          items: conventionsOf(await loadKb(store, current.id))
+        };
+      }
+    }
+    // Token usage for the CURRENT project's threads (the panel's "使用情况"
+    // section). Cached rows come from this project's own store; anything still
+    // unknown is filled in the background and the client polls while `pending`
+    // is above zero — the snapshot itself never waits for a cold session.
+    let usage = { projectId: null, rows: [], total: null, pending: 0, at: 0 };
+    if (currentProjectId !== null) {
+      const currentThreads = await registry.threadsOf(currentProjectId);
+      usage = await usageSnapshot(store, currentProjectId, currentThreads, {
+        query: runtime.sessionQuery(),
+        controller: runtime.sessionController()
+      });
+    }
     const workspaces = workspaceRows(
       await listWorkspaces(workspaceFile()),
       out.map((project) => ({ ...project, extraFolderCount: project.extraFolders.length }))
@@ -353,6 +422,8 @@ export async function apply(ctx, config) {
       projects: out,
       workspaces,
       currentProjectId,
+      conventions,
+      usage,
       threads,
       // The panel renders itself from these, so a toggle takes effect on the very
       // next snapshot without a restart.
@@ -624,6 +695,116 @@ export async function apply(ctx, config) {
     breadcrumb("settings route failed: " + String(error));
   }
 
+  // ---- project conventions: the panel's editor for the injected section ----
+  //
+  // A convention is a knowledge-base document (src/conventions.js) — the same
+  // file `kb_add` and `/hub add` write and `kbSectionText` reads. Nothing here
+  // keeps a second list: add/remove shape one document and the next injection,
+  // plus the very next board snapshot, see it.
+  try {
+    const webServer = ctx.webServer;
+    if (webServer !== undefined && webServer !== null && typeof webServer.register === "function") {
+      const off = webServer.register({
+        kind: "exact",
+        path: CONVENTIONS_ROUTE,
+        handler: async (req, res) => {
+          const reply = (status, payload) => {
+            res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify(payload));
+          };
+          try {
+            if (req.method !== "POST") return reply(405, { ok: false, error: "只支持 POST" });
+            // Same non-simple-request guard as the other write routes.
+            if (req.headers["x-project-hub"] !== "1") {
+              return reply(403, { ok: false, error: "缺少 x-project-hub 请求头" });
+            }
+            const raw = await readBody(req);
+            const body = JSON.parse(raw.length > 0 ? raw : "{}");
+            const action = String(body.action ?? "");
+            const projectId = typeof body.projectId === "string" ? body.projectId.trim() : "";
+            const projects = await registry.projects();
+            const project = projects.find((candidate) => candidate.id === projectId);
+            if (project === undefined) return reply(404, { ok: false, error: "没有这个项目" });
+            let added = null;
+            let replaced = false;
+            let removed = null;
+            if (action === "add") {
+              const result = await addConvention(store, project.id, resolved, body.text);
+              added = result.doc.id;
+              replaced = result.replaced === true;
+            } else if (action === "remove") {
+              removed = await removeConvention(store, project.id, body.id);
+              if (removed === null) return reply(404, { ok: false, error: "没有这条约定" });
+            } else {
+              return reply(400, { ok: false, error: "action 只能是 add / remove" });
+            }
+            // The injected section is built from this file: rebuild it now, so the
+            // change reaches the next session without waiting for the sweep.
+            syncAll();
+            const kb = await loadKb(store, project.id);
+            reply(200, {
+              ok: true,
+              projectId: project.id,
+              added,
+              replaced,
+              removed: removed === null ? null : removed.id,
+              conventions: conventionsOf(kb)
+            });
+          } catch (error) {
+            reply(400, { ok: false, error: String(error?.message ?? error) });
+          }
+        }
+      });
+      if (typeof off === "function") ctx.effect?.(() => off, "dsh-claude-project-ui: conventions route");
+      info("project conventions route at " + CONVENTIONS_ROUTE);
+      breadcrumb("conventions route at " + CONVENTIONS_ROUTE);
+    }
+  } catch (error) {
+    warn("cannot register the conventions route: " + String(error));
+    breadcrumb("conventions route failed: " + String(error));
+  }
+
+  // ---- rebuild the injected prompt text (the panel after changing a project) ----
+  //
+  // dsh-threads owns the goal / title / icon, so the panel changes those through
+  // its own RPC. This route is the "now re-read it" half: the next session step
+  // sees the new goal without waiting for the periodic sweep. Read-only for the
+  // project data; it only refreshes this plugin's prompt cache.
+  try {
+    const webServer = ctx.webServer;
+    if (webServer !== undefined && webServer !== null && typeof webServer.register === "function") {
+      const off = webServer.register({
+        kind: "exact",
+        path: REFRESH_ROUTE,
+        handler: async (req, res) => {
+          const reply = (status, payload) => {
+            res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify(payload));
+          };
+          try {
+            if (req.method !== "POST") return reply(405, { ok: false, error: "只支持 POST" });
+            if (req.headers["x-project-hub"] !== "1") {
+              return reply(403, { ok: false, error: "缺少 x-project-hub 请求头" });
+            }
+            await readBody(req);
+            // The registry caches a parse by mtime; drop it so the sweep reads
+            // the record dsh-threads just wrote.
+            registry.invalidate();
+            syncAll();
+            reply(200, { ok: true });
+          } catch (error) {
+            reply(400, { ok: false, error: String(error?.message ?? error) });
+          }
+        }
+      });
+      if (typeof off === "function") ctx.effect?.(() => off, "dsh-claude-project-ui: refresh route");
+      breadcrumb("refresh route at " + REFRESH_ROUTE);
+    }
+  } catch (error) {
+    warn("cannot register the refresh route: " + String(error));
+    breadcrumb("refresh route failed: " + String(error));
+  }
+
   // ---- the optional second install: one click installs/enables dsh-threads ----
   //
   // This is the whole point of src/threads-install.js: the same Cordis service the
@@ -699,7 +880,7 @@ export async function apply(ctx, config) {
     breadcrumb("threads install route failed: " + String(error));
   }
 
-  /** sessionId -> { kb, board, digest, folders } prompt text, read synchronously by the host. */
+  /** sessionId -> { goal, kb, board, digest, folders } prompt text, read synchronously by the host. */
   const textCache = new Map();
   /** agent -> disposer for its sections and tools. */
   const installed = new Map();
@@ -737,6 +918,9 @@ export async function apply(ctx, config) {
       ]);
       const view = boardView(role.project, threads, board, { all: currentPreferences().showResolvedThreads === true });
       textCache.set(sessionId, {
+        // The goal is the one field dsh-threads also owns; this section carries it
+        // to every thread, not just the main conversation (src/prompts.js).
+        goal: goalSectionText(role.project.goal, role.kind),
         kb: kbSectionText(kbIndexText(kb, resolved.knowledgeIndexMaxChars, resolved.kbIndexMaxDocs), role.kind),
         folders: foldersSectionText(folders.folders, resolved.foldersContextMaxChars),
         board: boardSectionText(boardContextText(view, resolved.boardContextMaxChars), role.kind),
@@ -762,6 +946,7 @@ export async function apply(ctx, config) {
       const folders = loadFoldersSync(store, role.project.id);
       const view = boardView(role.project, threads, board, { all: currentPreferences().showResolvedThreads === true });
       textCache.set(sessionId, {
+        goal: goalSectionText(role.project.goal, role.kind),
         kb: kbSectionText(kbIndexText(kb, resolved.knowledgeIndexMaxChars, resolved.kbIndexMaxDocs), role.kind),
         folders: foldersSectionText(folders.folders, resolved.foldersContextMaxChars),
         board: boardSectionText(boardContextText(view, resolved.boardContextMaxChars), role.kind),
@@ -779,6 +964,13 @@ export async function apply(ctx, config) {
     const disposers = [];
     try {
       const scope = agent.ctx;
+      disposers.push(
+        scope.systemPrompt.section({
+          name: GOAL_SECTION,
+          order: GOAL_ORDER,
+          text: () => textCache.get(sessionId)?.goal ?? ""
+        })
+      );
       disposers.push(
         scope.systemPrompt.section({
           name: KB_SECTION,

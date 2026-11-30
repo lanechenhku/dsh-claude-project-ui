@@ -4,7 +4,7 @@
 
 **一个包 = 完整体验：内置 `@kyf-eng/dsh-threads`（vendored，MIT，作者 fky），并救活侧栏那块「等待您处理 · 0」。**
 
-相对误发出去的 `0.5.0` 改了三处，再加一项发布卫生：
+相对误发出去的 `0.5.0` 改了五处，再加一项发布卫生：
 
 - `files` 白名单补上 **`scripts/`**（0.5.0 的包里没有它，装包后跑不了 `npm run sync-client`），
   并加了一条打包清单守卫（`test/vendor-checks.mjs`）；
@@ -15,6 +15,8 @@
   零遥测；内嵌 dsh-threads 的 `fetch` 只有同源 `api/dsh-threads`，子进程只有 `execFile('git')`）、
   数据全在本机，以及一个诚实的边界——`dsh_threads.json` 是全局的、不随 profile 隔离，
   所以本机所有项目的名称/路径/讨论串标题在插件进程里都可见。
+- **项目约定 / Project conventions 有了可编辑入口**（详见下一节）：看板一行 + ⚙ 一节，同一个编辑器；入口在产品里，不在 README 里。
+- **看板就是项目页**：项目目标、使用情况、文件夹入口、名称/图标、归档都放到当前项目卡里（见下一节）。
 - **发布卫生**：`docs/optional-threads-0.4.4.md` 里的本机绝对路径改成 `<你的仓库目录>`，并新增一条守卫——
   打包清单里任何文件一旦出现 `/Users/<当前用户>` 或 `/home/<当前用户>` 就报错（用旧文件验证过它确实会红）。
 
@@ -35,6 +37,14 @@
   （该仓库把 `dist/` 提交进库，所以 tag 里的构建产物就是发布物）。许可 **MIT**、
   `Copyright (c) 2026 fky`（作者 fky / Kyf-eng）。来源、哈希、改动清单见
   [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md)。
+- **侧栏「项目」区块不再被 42% 截断**（内嵌那份已修）：上游把这一块整体限高 `42%`，列表还自带
+  `overflow-y:auto` 的内层滚动条，而 DSH 的侧栏滚轮交接只接管「视口 + 工作区列表」、不转发给它——
+  项目一多，42% 以下的行既看不到也滚不到。内嵌的 `vendor/dsh-threads/dist/client.js` 里去掉
+  `max-height:42%`、列表改成 `overflow:visible`（两条都带 `/* [sidebar-flow] */` 标记，来源是本机已用的
+  `sidebar-projects-flow-patch/` 补丁，该目录不进 npm 包）；移动端抽屉
+  `@media (pointer:coarse) and (max-height:520px)` 的 `max-height:120px` 不动。`test/vendor-checks.mjs`
+  改为「受控偏离」：同时钉住 `dist/client.js` 的**上游原始哈希**与**修补后哈希**，并断言两条标记都在、
+  两条缺陷样式都不在，其余文件仍逐字节校验；重新同步上游时必须重放这两条（见 `vendor/dsh-threads/VENDORED.md`）。
 - 新增 `src/threads-vendor.js`：`vendorDecision()` 决定「挂我们自己那份」还是「让路」，
   `loadVendoredThreads()` 懒加载宿主半边。让路信号（任何一个成立就不挂）：① profile 清单里
   `@kyf-eng/dsh-threads` 在 `dsh.profile.bundles` 里；② `storageDomain.get("dsh_threads")` 已有句柄；
@@ -61,6 +71,47 @@
 - **不造假**：只有状态**恰好**是 `waiting` 的任务、`needs_decision` 的回报、真实的 pendingInteraction 会进来；
   运行中的普通讨论串不会被塞进这一组。
 
+### 项目约定：面板里就能改
+
+- **入口在产品里，不在 README 里**：看板一行 + ⚙ 一节，点开的是同一个编辑器「项目约定 / Project conventions」——
+  列出当前项目的每一条约定（每条可删），底部输入框 +「添加」；一条都没有时给三条可点的例子
+  （提交前先跑 npm test / 不要自动 commit / 回答用中文），点一下就填进输入框。
+- **和模型工具同一份存储**：约定本来就是知识库的短条目（`kbSectionText()` 注入的那份索引），
+  这里只做编辑、不另存——新增/删除走 `src/kb.js` 的 `addDoc()` / `removeDoc()`，与 `kb_add`、
+  `/hub add <标题> | <正文>` 写的是同一个 `knowledge.json`；标题即约定正文（同标题=替换，不重复）。
+  新增 `POST /project-hub/conventions`（同样要 `x-project-hub: 1` 头），写完调 `syncAll()`，
+  主对话与每个讨论串的注入立即刷新；面板列表来自看板快照新增的 `conventions` 字段。
+  （对照：`hub_note` 记的是进展笔记，走 digest 注入，**不是**约定。）
+- **主入口在看板，不在设置**：看板顶部一条轻量行，两种状态——没有约定时「还没有项目约定 — 写一条……」
+  当 CTA，已有约定时「项目约定 · N 条 — 点开编辑」；点开的是同一个编辑器（⚙ 里的那一节，
+  同一个组件、同一条写入路径）。两处都能进：用户明确要「设置里的东西在看板里也放一份冗余入口」，
+  所以没做成二选一。没有「当前项目」时这条不显示（没有项目可以写约定）。
+- **README 只做兜底**：中英各补一段（≤7 行）说明入口在面板里——大部分用户不会读 README。
+
+### 看板里的项目页：目标、使用情况、归档与重命名
+
+- **项目目标**（Claude 的「你想做些什么」）：当前项目卡里一个多行字段，占位「你想做些什么？」。保存走 dsh-threads 的
+  `projects.update`，写它自己的 `goal` 字段——就是 `context_brief` 里「目标：」那份，没有第二份存储；`src/prompts.js`
+  新增 `project-hub/goal` 注入段，**主对话与每个讨论串**都看到 `本项目目标`。保存后调 `POST /project-hub/refresh`
+  立刻重建提示文本，不用等 10 秒的巡视。
+- **使用情况**：看板里一个折叠区，总计 + 四桶（未命中输入 / 输出 / 缓存读 / 缓存写），下面按讨论串「输出 · token · 占比」。
+  数据来自 DSH core 的 `tokenUsage` 投影（会话级累计）；讨论串 id 就是 session id，所以「按讨论串归集」天然成立。
+  **冷会话不阻塞**：快照只读本项目的 `usage.json`，缺的由宿主在后台用 `sessionQuery.observeSession` 补算
+  （`projectionMode: "all"`；本机 #15 实测 233 个约 2 秒），单条 5 秒超时，算完就写回缓存，第二次打开直接有值。
+  没算过的线程显示 `—`，`pending` 驱动客户端每 1.5s 重查一次，算完即停；读不到投影的线程记成 `null`（不再轮询）；
+  宿主没有 `sessionQuery` 时不写缓存、不轮询（否则会把值永久钉成 `—`）。**占比分母 = 本项目所有讨论串之和**，
+  不含主对话。数字过万用「万/亿」，悬停/副行给精确值。实现见 `src/usage.js`。
+- **归档**：确认 dsh-threads 有 `projects.archive`（把主对话与讨论串一起归档，有线程在跑时拒绝、不删内容），
+  接进看板，**二次确认**；没有任何「假按钮」。
+- **名称 / 图标**：`projects.update` 支持 `title` / `icon`，接进看板。图标用 dsh-threads 自己那套**单色**
+  `PROJECT_ICON_PATHS` id 与路径（不是 emoji，用户明确否掉彩色）：手动选择优先；没选过（默认 `folder`）时
+  按项目 id 做**稳定散列**，从同一套 id 里挑一个并**排除 `folder`**，同一项目每次渲染都一样。
+  一次都没碰它的存储文件（`dsh_threads.json`），与 C 走同一条 RPC。
+- **文件夹入口提到显眼处**：当前项目卡里一行「文件夹 · N 个」，点开原来的文件夹弹窗（同一套组件、同一条写入路径）。
+- 宿主侧新增 `POST /project-hub/refresh`（header 门禁，只重建提示文本）；board 快照新增 `usage` / `goal` / `icon` /
+  `archived`；`ProjectRegistry` 读 `icon`。会话查询服务用运行时 `ctx.inject(["sessionQuery"], …)` 申请，不进 `inject`
+  列表——没有它的宿主照样能加载本插件。
+
 ### 合规
 
 - [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 从「不重分发」改成「重分发」：
@@ -77,6 +128,15 @@
   单一 client 入口、inject 并集、宿主导出形状、commit 记录、7 处补丁的空态文案与锚点、让路开关全分支。
 - `test/harness.mjs` 新增：`needs_decision → waiting` 映射、`boardView` 暴露 `threadId` / `updatedAt`；
   `threadsCapability` 期望值加 `owner` / `reason`。`test/client-checks.mjs` 新增 3 项等待行纯函数检查。
+- 约定编辑入口的新检查（`test/harness.mjs` 3 项）：看板快照带当前项目的约定（无项目则不带）；
+  路由新增后 `kb_list` / `kb_search` 立刻能查到同一篇、注入文本里出现且标题不重复打印；删除后文档消失、注入里也不再出现。
+  `test/client-checks.mjs` 2 项：看板那一行两种状态（无约定提示 / 有约定计数）且只在有当前项目时出现、
+  设置与看板两个入口都指向同一编辑器并落在这一节。
+- 项目页的新检查（`test/harness.mjs` 6 项）：目标段在主对话与讨论串里都出现、写盘后经 refresh 路由新目标生效；
+  没有 sessionQuery 的宿主不写缓存也不轮询、不崩；观察挂起时快照仍 <2s 返回且 `pending` 正确；
+  读不到投影的线程记 `null` 而不是永远轮询；占比分母 = 本项目所有讨论串之和（主对话不在列表里）。
+  `test/client-checks.mjs` 4 项：万/亿与精确值、`usageBlock` 形状（缺数字给 `—`、junk 行丢弃）、
+  五个入口接线 + 归档二次确认、图标（单色 id 集、手动优先、散列稳定且排除 folder、源码里没有 emoji）。
 - **隔离环境实测**（`/tmp` 拷贝 profile，未碰真实 profile）：① 只装我们的 tgz → `owner=vendored`、
   `mounted=true`，看板读出真实存储里的 28 个项目 / 21 个工作区 / 8 个有讨论串，浏览器里侧栏渲染出
   8 个项目行、8 个工作区行，`@kyf-eng/dsh-threads/*` 样式标记各 1 份，0 个控制台错误；

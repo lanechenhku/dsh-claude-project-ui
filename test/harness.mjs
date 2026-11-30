@@ -249,8 +249,9 @@ check("project sessions get 10 tools, outsiders get none", () => {
 });
 
 check("prompt sections registered per role", () => {
-  assert.equal(mainAgent.sections.length, 4);
-  assert.equal(threadAgent.sections.length, 4);
+  // goal + knowledge + folders sections; board + digest contexts.
+  assert.equal(mainAgent.sections.length, 5);
+  assert.equal(threadAgent.sections.length, 5);
 });
 
 check("knowledge: add, search, read, list", async () => {
@@ -272,6 +273,103 @@ check("knowledge: replace by title, remove", async () => {
   assert.match(list, /知识库 1 篇/);
   const removed = await call(mainAgent, "kb_remove", { doc_id: "k-1" });
   assert.match(removed, /已移除/);
+});
+
+// ---- project conventions: the panel's editor writes the knowledge base --------
+// A convention IS a knowledge-base document (src/conventions.js), the same file
+// the kb_add tool and /hub add write and kbSectionText() reads. These checks pin
+// that down: if the editor ever grew a second store, "same document" would fail.
+
+const conventionsPost = async (body, headers) => {
+  const route = routes.get("/project-hub/conventions");
+  assert.ok(route, "conventions route not registered");
+  const res = fakeResponse();
+  await route.handler(fakeRequest(body, headers), res);
+  return { status: res.status, json: JSON.parse(res.text) };
+};
+
+const boardJson = async (sessionId) => {
+  const res = fakeResponse();
+  await routes.get("/project-hub/board").handler(fakeRequest({ sessionId }, {}), res);
+  return JSON.parse(res.text);
+};
+
+const injectedKb = (agent) => agent.sections.find((section) => section.name === "project-hub/knowledge");
+
+/** The sweep rebuilds the injected text asynchronously; wait for the answer. */
+async function waitForInjection(agent, done) {
+  const section = injectedKb(agent);
+  assert.ok(section, "the knowledge section is not registered on " + agent.id);
+  let text = "";
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    text = section.text();
+    if (done(text)) return text;
+    await sleep(100);
+  }
+  return text;
+}
+
+check("conventions: the board hands the editor the current project's list", async () => {
+  // The knowledge base is empty here (the checks above removed every document).
+  const mine = await boardJson("session-main");
+  assert.equal(mine.conventions.projectId, "project-1");
+  assert.equal(mine.conventions.projectTitle, "示例项目");
+  assert.deepEqual(mine.conventions.items, []);
+  // A session that belongs to no project has no list to edit — the panel shows
+  // the "open the board next to a project" sentence instead of an editor.
+  const outside = await boardJson("session-other");
+  assert.equal(outside.conventions.projectId, null);
+  assert.deepEqual(outside.conventions.items, []);
+});
+
+check("conventions route: add writes the same document kb_add sees", async () => {
+  const header = { "x-project-hub": "1" };
+  // Same write guards as every other panel route.
+  assert.equal((await conventionsPost({ action: "add", projectId: "project-1", text: "x" }, {})).status, 403);
+  assert.equal((await conventionsPost({ action: "add", projectId: "project-nope", text: "x" }, header)).status, 404);
+  assert.equal((await conventionsPost({ action: "add", projectId: "project-1", text: "   " }, header)).status, 400);
+  assert.equal((await conventionsPost({ action: "nope", projectId: "project-1" }, header)).status, 400);
+
+  const added = await conventionsPost({ action: "add", projectId: "project-1", text: "  提交前先跑 npm test  " }, header);
+  assert.equal(added.status, 200);
+  assert.equal(added.json.replaced, false);
+  assert.equal(added.json.conventions.length, 1);
+  assert.equal(added.json.conventions[0].title, "提交前先跑 npm test");
+  // The same document, not a parallel list: the model's own tool finds it.
+  const listed = await call(mainAgent, "kb_list", {});
+  assert.match(listed, /提交前先跑 npm test/);
+  const found = await call(threadAgent, "kb_search", { query: "npm test" });
+  assert.match(found, /提交前先跑 npm test/);
+  // Adding the same line twice replaces instead of duplicating the index.
+  const again = await conventionsPost({ action: "add", projectId: "project-1", text: "提交前先跑 npm test" }, header);
+  assert.equal(again.json.replaced, true);
+  assert.equal(again.json.conventions.length, 1);
+
+  // The injected section is rebuilt from the same file — main conversation and
+  // thread both carry the rule, and the title is not printed twice.
+  const main = await waitForInjection(mainAgent, (text) => text.includes("提交前先跑 npm test"));
+  assert.match(main, /提交前先跑 npm test/);
+  assert.ok(!main.includes("提交前先跑 npm test — 提交前先跑 npm test"), main);
+  const thread = await waitForInjection(threadAgent, (text) => text.includes("提交前先跑 npm test"));
+  assert.match(thread, /本项目共享的短约定|所有会话可见/);
+});
+
+check("conventions route: remove drops the document and the injected section", async () => {
+  const header = { "x-project-hub": "1" };
+  const before = await boardJson("session-main");
+  const id = before.conventions.items[0].id;
+  const removed = await conventionsPost({ action: "remove", projectId: "project-1", id }, header);
+  assert.equal(removed.status, 200);
+  assert.equal(removed.json.removed, id);
+  assert.deepEqual(removed.json.conventions, []);
+  // A second remove of the same id is a 404, not a silent success.
+  assert.equal((await conventionsPost({ action: "remove", projectId: "project-1", id }, header)).status, 404);
+  // Gone for the model too.
+  const listed = await call(mainAgent, "kb_list", {});
+  assert.ok(!listed.includes("提交前先跑 npm test"), listed);
+  // ...and the next injection no longer says it.
+  const text = await waitForInjection(mainAgent, (value) => !value.includes("提交前先跑 npm test"));
+  assert.ok(!text.includes("提交前先跑 npm test"), text);
 });
 
 check("board: add, update, list merges live threads", async () => {
@@ -1202,6 +1300,223 @@ check("settings: showing resolved threads is a host-side filter, not a client on
 
   // Back to the default so nothing downstream inherits the switch.
   await post({ showResolvedThreads: false });
+});
+
+// ---- project goal and token usage: the board sections that read DSH data ------
+// The goal is dsh-threads' own project field (there is no second store); usage
+// comes from DSH's tokenUsage projection, read through the session-query service
+// so a cold session still reports, and cached on disk so the next visit is fast.
+
+check("goal: the project goal reaches the main conversation and every thread", () => {
+  const main = mainAgent.sections.find((section) => section.name === "project-hub/goal");
+  const thread = threadAgent.sections.find((section) => section.name === "project-hub/goal");
+  assert.ok(main !== undefined && thread !== undefined, "the goal section is not registered on both roles");
+  assert.match(main.text(), /本项目目标/);
+  assert.match(main.text(), /把 V1 发出去/);
+  assert.match(thread.text(), /把 V1 发出去/);
+});
+
+check("goal: a new goal reaches the prompts after the refresh route", async () => {
+  const goal = "完成统计遗传学选题的综合研究并产出两篇方法学论文";
+  const doc = JSON.parse(await readFile(storage, "utf8"));
+  doc.tables.projects["project-1"].goal = goal;
+  await writeFile(storage, JSON.stringify(doc, null, 2));
+  const res = fakeResponse();
+  await routes.get("/project-hub/refresh").handler(fakeRequest({}, { "x-project-hub": "1" }), res);
+  assert.equal(res.status, 200);
+  assert.equal(JSON.parse(res.text).ok, true);
+  // The panel's goal field reads the same record back.
+  const snapshot = await boardJson("session-main");
+  const project = snapshot.projects.find((entry) => entry.id === "project-1");
+  assert.equal(project.goal, goal);
+  // Both roles are rebuilt from it without waiting for the periodic sweep.
+  const main = mainAgent.sections.find((section) => section.name === "project-hub/goal");
+  const thread = threadAgent.sections.find((section) => section.name === "project-hub/goal");
+  let text = "";
+  for (let attempt = 0; attempt < 60 && !text.includes("统计遗传学"); attempt += 1) {
+    await sleep(100);
+    text = thread.text();
+  }
+  assert.match(text, /统计遗传学/);
+  for (let attempt = 0; attempt < 60 && !main.text().includes("统计遗传学"); attempt += 1) await sleep(100);
+  assert.match(main.text(), /统计遗传学/);
+});
+
+/** Every thread of the fixture project, read the same way the host reads it. */
+async function projectThreadIds() {
+  const raw = JSON.parse(await readFile(storage, "utf8"));
+  return Object.values(raw.tables.threads)
+    .filter((thread) => thread !== null && typeof thread === "object" && thread.mainSessionId === "session-main")
+    .map((thread) => thread.id);
+}
+
+check("usage: a host without the session-query service reports nothing, without crashing", async () => {
+  const threadIds = await projectThreadIds();
+  assert.ok(threadIds.length >= 2, "the fixture project lost its threads");
+  const snapshot = await boardJson("session-main");
+  // Every thread is listed; none has a number yet.
+  assert.equal(snapshot.usage.rows.length, threadIds.length);
+  assert.ok(snapshot.usage.rows.every((row) => row.usage === null));
+  assert.equal(snapshot.usage.total.total, 0);
+  // Nobody can compute it, so nothing is marked "tried" and nothing polls.
+  assert.equal(snapshot.usage.pending, 0);
+  let written = true;
+  try {
+    await readFile(join(dataDir, "projects", "project-1", "usage.json"), "utf8");
+  } catch {
+    written = false;
+  }
+  assert.equal(written, false, "a host without a reader must not write a cache file");
+});
+
+let usageRelease = null;
+const usageGate = new Promise((resolve) => {
+  usageRelease = resolve;
+});
+const usageCalls = [];
+
+check("usage: the board snapshot never waits for a cold session", async () => {
+  // The service appears now: every earlier snapshot ran without a reader.
+  services.sessionQuery = {
+    async observeSession(sessionId, options) {
+      usageCalls.push({ sessionId, options });
+      // Held until the test releases it: a cold session is slow by definition.
+      await usageGate;
+      if (sessionId === "session-t1") {
+        return {
+          projections: {
+            values: { tokenUsage: { uncachedInputTokens: 100, cacheReadTokens: 200, cacheWriteTokens: 300, outputTokens: 400 } }
+          },
+          dispose() {}
+        };
+      }
+      // Any other thread has no tokenUsage projection at all: the panel must
+      // show an em dash for it and stop polling, never fall over.
+      return { projections: { values: {} }, dispose() {} };
+    }
+  };
+  const started = Date.now();
+  const snapshot = await boardJson("session-main");
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed < 2000, "the snapshot waited " + elapsed + "ms for usage");
+  const threadIds = await projectThreadIds();
+  assert.equal(snapshot.usage.pending, threadIds.length);
+  assert.equal(snapshot.usage.rows.length, threadIds.length);
+  assert.ok(snapshot.usage.rows.every((row) => row.usage === null));
+  assert.equal(snapshot.usage.total.total, 0);
+  for (let attempt = 0; attempt < 80 && usageCalls.length === 0; attempt += 1) await sleep(25);
+  assert.ok(usageCalls.length > 0, "no background pass started");
+  usageRelease();
+});
+
+const usageCacheFile = join(dataDir, "projects", "project-1", "usage.json");
+
+check("usage: an unreadable session is remembered instead of polled forever", async () => {
+  const threadIds = await projectThreadIds();
+  let cache = null;
+  for (let attempt = 0; attempt < 120 && cache === null; attempt += 1) {
+    try {
+      const raw = JSON.parse(await readFile(usageCacheFile, "utf8"));
+      if (raw.sessions !== undefined && threadIds.every((id) => raw.sessions[id] !== undefined)) cache = raw;
+    } catch {
+      // the file appears after the first session is read
+    }
+    if (cache === null) await sleep(50);
+  }
+  assert.ok(cache !== null, "the usage cache was never written");
+  assert.equal(cache.sessions["session-t1"].usage.total, 1000);
+  assert.equal(cache.sessions["session-t2"].usage, null);
+
+  const snapshot = await boardJson("session-main");
+  assert.equal(snapshot.usage.pending, 0);
+  const missing = snapshot.usage.rows.find((row) => row.sessionId === "session-t2");
+  assert.equal(missing.usage, null);
+  const known = snapshot.usage.rows.find((row) => row.sessionId === "session-t1");
+  assert.equal(known.usage.uncached, 100);
+  assert.equal(known.usage.cacheRead, 200);
+  assert.equal(known.usage.cacheWrite, 300);
+  assert.equal(known.usage.output, 400);
+  assert.equal(snapshot.usage.total.total, 1000);
+});
+
+check("usage: the share denominator is this project's threads, never the machine", async () => {
+  // A fully computed cache (a later pass, or a previous run).
+  await writeFile(
+    usageCacheFile,
+    JSON.stringify({
+      sessions: {
+        "session-t1": {
+          usage: { uncachedInputTokens: 100, cacheReadTokens: 200, cacheWriteTokens: 300, outputTokens: 400 },
+          at: Date.now()
+        },
+        "session-t2": {
+          usage: { uncachedInputTokens: 10, cacheReadTokens: 20, cacheWriteTokens: 30, outputTokens: 40 },
+          at: Date.now()
+        }
+      },
+      updatedAt: new Date().toISOString()
+    })
+  );
+  const snapshot = await boardJson("session-main");
+  const byId = Object.fromEntries(snapshot.usage.rows.map((row) => [row.sessionId, row]));
+  assert.equal(snapshot.usage.total.total, 1100);
+  assert.equal(byId["session-t1"].usage.total, 1000);
+  assert.equal(byId["session-t2"].usage.total, 100);
+  assert.ok(Math.abs(byId["session-t1"].share - 1000 / 1100) < 1e-9, String(byId["session-t1"].share));
+  assert.ok(Math.abs(byId["session-t2"].share - 100 / 1100) < 1e-9, String(byId["session-t2"].share));
+  // The main conversation is not one of "this project's threads".
+  assert.ok(!snapshot.usage.rows.some((row) => row.sessionId === "session-main"));
+});
+
+// ---- the thread's reporting discipline: needs_decision must reach the panel ---
+// The sidebar's "waiting for you" section reads exactly the board's `waiting`
+// status, which a thread report can only produce by saying `needs_decision`.
+// Our four injections never said so; the rule now rides on the thread-side
+// board section, in both languages, even when the board is still empty.
+
+check("thread prompt: the decision-report rule is injected in both languages", async () => {
+  const { boardSectionText } = await import("../src/prompts.js");
+  const empty = boardSectionText("", "thread");
+  // A fresh project has no board yet — the rule must still reach its threads.
+  assert.match(empty, /needs_decision/);
+  assert.match(empty, /需要用户拍板/);
+  assert.match(empty, /Report status/);
+  const withBoard = boardSectionText("## 项目看板\n- #1 重构登录 — 进行中", "thread");
+  assert.match(withBoard, /needs_decision/);
+  assert.ok(withBoard.includes("## 项目看板"), "the board text must survive");
+  assert.match(withBoard, /board_update/);
+  // It is thread-only: the main conversation reports through the board.
+  const main = boardSectionText("## 项目看板\n- #1 重构登录 — 进行中", "main");
+  assert.ok(!main.includes("needs_decision"), "the thread-only rule leaked into the main conversation");
+  // A live thread session really carries it.
+  const section = threadAgent.sections.find((entry) => entry.name === "project-hub/board");
+  let text = "";
+  for (let attempt = 0; attempt < 40 && !text.includes("needs_decision"); attempt += 1) {
+    await sleep(100);
+    text = section.text();
+  }
+  assert.match(text, /needs_decision/);
+  assert.match(text, /Report status/);
+});
+
+check("thread status: needs_decision survives storage and reads as waiting", async () => {
+  const { ProjectRegistry, threadStateCode } = await import("../src/project.js");
+  const { boardView } = await import("../src/board.js");
+  const registry = new ProjectRegistry(storage);
+  const threads = await registry.threadsOf("project-1");
+  const reported = threads.find((thread) => thread.id === "session-t2");
+  assert.ok(reported !== undefined, "the fixture thread is gone");
+  // Nothing filters the report status while reading dsh-threads' record.
+  assert.equal(reported.lastReport.status, "needs_decision");
+  assert.equal(threadStateCode(reported), "waiting");
+  const view = boardView({ title: "示例项目" }, threads, { tasks: [] });
+  const row = view.threads.find((thread) => thread.title === "补文档");
+  assert.equal(row.code, "waiting");
+  // The converged board task carries the only status the waiting section reads.
+  const board = JSON.parse(await readFile(join(dataDir, "projects", "project-1", "board.json"), "utf8"));
+  const task = board.tasks.find((candidate) => candidate.threadId === "session-t2");
+  assert.ok(task !== undefined, "no converged task for the needs_decision report");
+  assert.equal(task.status, "waiting");
 });
 
 // ---- the optional second install: one click through DSH's plugin manager ----

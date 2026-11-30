@@ -1,26 +1,78 @@
 import { fit } from "./kb.js";
 
+export const GOAL_SECTION = "project-hub/goal";
 export const KB_SECTION = "project-hub/knowledge";
 export const FOLDERS_SECTION = "project-hub/folders";
 export const BOARD_CONTEXT = "project-hub/board";
 export const DIGEST_CONTEXT = "project-hub/digest";
 
+export const GOAL_ORDER = 2850;
 export const SECTION_ORDER = 2851;
 export const FOLDERS_ORDER = 2852;
 export const CONTEXT_ORDER = 231;
 export const DIGEST_ORDER = 232;
+
+/**
+ * The project's goal, as the user wrote it in the board.
+ *
+ * It is the same field dsh-threads keeps on its project record (the field
+ * `context_brief` already prints as "目标："), so the panel never grows a second
+ * goal. dsh-threads itself only tells the MAIN conversation about it; this
+ * section is what carries it to every thread as well, and it is short by design
+ * — the goal is a direction, not a document.
+ */
+export function goalSectionText(goal, roleKind) {
+  const text = String(goal ?? "").trim();
+  if (text.length === 0) return "";
+  const prefix =
+    roleKind === "thread"
+      ? "本项目目标（用户在看板里写的；你和主对话都照这个方向）："
+      : "本项目目标（用户在看板里写的；所有讨论串也照这个方向）：";
+  return fit(prefix + "\n" + text, 800);
+}
 
 export function kbSectionText(kbIndex, roleKind) {
   if (kbIndex.length === 0) return "";
   return (roleKind === "thread" ? "本项目共享的短约定（所有会话可见）。" : "本项目短约定（所有讨论串也可见）。") + "\n" + kbIndex;
 }
 
+/**
+ * The one thing our four injections never told a thread: what status to report
+ * when the work stops on the user.
+ *
+ * Without it, `needs_decision` is never emitted, so the sidebar's "waiting for
+ * you" section has nothing real to show. One sentence per language on purpose:
+ * the project's own copy is bilingual, and the prompt budget stays tiny.
+ *
+ * The status itself is already carried end to end and needs no change here:
+ * dsh-threads accepts it in thread_report, src/project.js keeps lastReport
+ * verbatim and maps it to "waiting", src/board.js converges it into a `waiting`
+ * task, and the panel's waiting section reads exactly that status.
+ */
+export const THREAD_DECISION_RULE = [
+  "回报状态：需要用户拍板、或需要用户补上信息才能继续时，thread_report 的 status 用 `needs_decision`，并用一句话说清要用户选什么；已经做完、不需要用户做什么时保持 `done`。",
+  "Report status: when you need the user to decide something or to give you information before you can continue, use `needs_decision` in thread_report and say in one line what they must choose; when the work is done and needs nothing from them, keep `done`."
+].join("\n");
+
+/**
+ * Board snapshot + the thread's reporting discipline.
+ *
+ * A thread's board section is its one always-on coordination text, so the
+ * decision rule rides here and cannot be skipped: a fresh project has no board
+ * yet, and the instruction must still reach its threads.
+ */
 export function boardSectionText(boardContext, roleKind) {
+  if (roleKind === "thread") {
+    const parts = [];
+    if (boardContext.length > 0) {
+      parts.push("看板由主对话维护；你完成或受阻时用 board_update 更新对应任务，再用 hub_note 留一句进展。");
+      parts.push(boardContext);
+    }
+    parts.push(THREAD_DECISION_RULE);
+    return parts.join("\n");
+  }
   if (boardContext.length === 0) return "";
-  const prefix = roleKind === "thread"
-    ? "看板由主对话维护；你完成或受阻时用 board_update 更新对应任务，再用 hub_note 留一句进展。"
-    : "看板是项目级视图：讨论串状态自动同步，你只维护手动任务。";
-  return prefix + "\n" + boardContext;
+  return "看板是项目级视图：讨论串状态自动同步，你只维护手动任务。\n" + boardContext;
 }
 
 export function digestSectionText(digestContext, roleKind) {
