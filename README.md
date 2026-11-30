@@ -188,7 +188,9 @@ client 入口（`exports["./client"]`），所以上游的浏览器半边只能�
   「通用」里的「你想做些什么」下面还有一行**目标生效状态**：保存后立刻重建注入文本，并如实写明分工——主对话的目标由
   dsh-threads 自己注入，讨论串那 N 个由本插件补，两边读同一个 `goal` 字段。
   「记忆」页签里还有一块**自动记忆**：装没装 `dsh-auto-memory`、装没装都看得出来；没装就一个「安装」、
-  装了没启用就一个「启用」（都走 DSH 的插件通道），已启用则写清怎么和它互动——我们只做入口，不实现记忆。
+  装了没启用就一个「启用」（都走 DSH 的插件通道）。已启用时是一个**打开记忆**按钮（走 DSH 的 `layout.selectPanel("auto-memory")`
+  打开它自己的「记忆」面板；打不开就改显路径「左侧导航 → 记忆」），并如实写明**它没有独立的 DSH 设置项**——开关、条数上限、
+  导入导出都在那个面板的「设置」页签里。五段用法说明默认折叠（「怎么用它（展开）」），不再铺一屏。我们只做入口，不实现记忆。
 - **当前项目卡里一排项目入口**（都在看板里，不用进设置）：
   - **项目目标**：一个多行「你想做些什么？」字段，保存后写进 dsh-threads 的项目记录（就是 `context_brief` 里「目标：」那份，
     不另存），并注入主对话与每个讨论串；⌘/Ctrl+Enter 也能保存。
@@ -821,8 +823,11 @@ one flat list of projects:
   folder block). All three are rendered with the dialog's own block/title/hint classes. The menu's new Rename item (with a
   monochrome pencil icon) opens that same dialog and puts the caret in its own name field. Goal and instructions remain
   upstream's controls. The Memory tab also carries an **Auto memory** block: whether `dsh-auto-memory` is missing,
-  installed-but-disabled, or enabled; the first two get one button (through DSH's plugin manager), the third gets the
-  interaction guide. This plugin is the entry point, never a second memory system.
+  installed-but-disabled, or enabled; the first two get one button (through DSH's plugin manager). When enabled the primary
+  action is **Open memory**, which calls DSH's `layout.selectPanel("auto-memory")` to jump to that package's own Memory
+  panel (falling back to the literal path "left navigation → Memory" if this host cannot). The block says plainly that the
+  package has **no separate DSH settings** — toggles, limits and import/export live in its panel's Settings tab — and the
+  five usage paragraphs are folded behind "How to use it (expand)". This plugin is the entry point, never a memory system.
 - **One row of project entries in the current-project card** (all in the board, no trip to settings):
   - **Project goal**: the multi-line "What are you trying to do?" field. Saving writes dsh-threads' own project record
     (the same `goal` field `context_brief` prints as "目标：", never a copy) and injects it into the main conversation

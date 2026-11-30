@@ -4525,6 +4525,9 @@ exports.inject = inject;
     // dsh-auto-memory: one probe (three states) and one action through the host's
     // own plugin manager. This plugin never stores or reads memories itself.
     const AUTO_MEMORY_ROUTE = "/project-hub/auto-memory";
+    // dsh-auto-memory's own main-panel id (its lib/client.js PANEL_ID). The
+    // sidebar's 「记忆」 row opens the same panel.
+    const AUTO_MEMORY_PANEL_ID = "auto-memory";
     const AUTO_MEMORY_ACTION_ROUTE = "/project-hub/auto-memory/action";
     /**
      * dsh-threads' own browser API (its RPC table): the panel changes the goal,
@@ -4603,7 +4606,11 @@ exports.inject = inject;
         "board.noCurrent.hint": "怎么关联：在会话标题旁的「…」菜单里选「设为项目」，这段对话就会成为项目的当前会话；之后看板会把它提到最上面，并显示它的约定与用量。",
         "board.install.bundled": "讨论串能力已经随本包内置，不需要再安装 dsh-threads；重启 DSH 后生效。",
         "board.noCurrent.open": "打开最近的项目",
-        "board.crashed": "看板渲染出错：{error}。数据还在，点「刷新」再试。",
+        "board.crashTitle": "项目看板渲染失败",
+        "board.crashBody": "这是面板自己的错误，宿主 /project-hub/board 接口是好的。把下面的文本发给我就能定位；也可以先点「重试」。",
+        "board.crashCopy": "复制错误",
+        "board.crashCopied": "已复制",
+        "board.crashRetry": "重试",
         "board.noThreads.title": "未检测到 @kyf-eng/dsh-threads",
         "board.noThreads.body": "讨论串和任务由 dsh-threads 提供：装上它，这里才会显示讨论串、任务和项目卡片。",
         "board.noThreads.works": "现在就能用：知识库（kb_*）、上下文简报（context_brief 或 /hub brief）、项目文件夹与辅助文件夹挂载、/hub 命令。",
@@ -4768,6 +4775,11 @@ exports.inject = inject;
         "memory.missing.hint": "没安装 dsh-auto-memory。它给 DSH 补上持久记忆：纯 Markdown 文件，无服务器、无 embedding。",
         "memory.installed.hint": "已安装但未启用（不在当前 profile 的 bundles 里）；启用后重启 DSH 生效。",
         "memory.enabled.hint": "已启用：每个请求都会把记忆索引注入系统提示词（没有记忆时零占用）。",
+        "memory.open": "打开记忆",
+        "memory.openPath": "打不开时：左侧导航 → 记忆",
+        "memory.noSettings": "它没有独立的 DSH 设置项：开关、条数上限、导入导出都在「记忆」面板的「设置」页签里。",
+        "memory.how": "怎么用它（展开）",
+        "memory.howHide": "收起",
         "memory.version": "已安装版本 {version}。",
         "memory.how.write": "让它记住：在对话里直接说「记住：……」，模型会调 memory_write；一条记忆 = $DSH_HOME/memory/ 下的一个 Markdown 文件。",
         "memory.how.change": "改或忘：在它的记忆面板里编辑 / 置顶 / 停用 / 删除；也可以让模型更新（先查重再更新，不堆叠）。",
@@ -4832,7 +4844,11 @@ exports.inject = inject;
         "board.noCurrent.hint": "To link it: choose \"Make project\" in this conversation's \"…\" menu; the board then promotes that project and shows its conventions and usage.",
         "board.install.bundled": "The thread half ships inside this plugin — there is nothing to install. Restart DSH to load it.",
         "board.noCurrent.open": "Open the most recent project",
-        "board.crashed": "The board failed to render: {error}. Your data is intact — press Refresh to retry.",
+        "board.crashTitle": "The project board failed to render",
+        "board.crashBody": "This is the panel's own error; the host's /project-hub/board route is fine. Send me the text below and it can be located — or press Retry first.",
+        "board.crashCopy": "Copy error",
+        "board.crashCopied": "Copied",
+        "board.crashRetry": "Retry",
         "board.noThreads.title": "@kyf-eng/dsh-threads not detected",
         "board.noThreads.body": "Threads and tasks come from dsh-threads: install it and this page shows your threads, tasks and project cards.",
         "board.noThreads.works": "Works right now: the knowledge base (kb_*), the context brief (context_brief or /hub brief), project folders and extra-folder mounts, and the /hub command.",
@@ -4997,6 +5013,11 @@ exports.inject = inject;
         "memory.missing.hint": "dsh-auto-memory is not installed. It gives DSH persistent memory: plain Markdown files, no server, no embeddings.",
         "memory.installed.hint": "Installed but not enabled (it is not in this profile's bundles). Enabling it takes effect after a DSH restart.",
         "memory.enabled.hint": "Enabled: every request carries the memory index in the system prompt (zero bytes when there are no memories).",
+        "memory.open": "Open memory",
+        "memory.openPath": "If that does not open: left navigation → Memory",
+        "memory.noSettings": "It has no separate DSH settings: toggles, limits, import/export live in the Memory panel's Settings tab.",
+        "memory.how": "How to use it (expand)",
+        "memory.howHide": "Collapse",
         "memory.version": "Installed version {version}.",
         "memory.how.write": "To make it remember: say \"remember: …\" in the conversation; the model calls memory_write, and one memory is one Markdown file under $DSH_HOME/memory/.",
         "memory.how.change": "To change or forget: edit / pin / disable / delete it in its memory panel, or ask the model to update it (it checks for duplicates first).",
@@ -6021,6 +6042,9 @@ exports.inject = inject;
     let lastSessionId = "";
     /** Read a client service without declaring it: a missing one returns undefined. */
     let service = () => undefined;
+    // The layout service is asked for through ctx.inject in apply (a client
+    // plugin's ctx.get only sees injected services). Undefined = not reachable.
+    let layoutService = undefined;
 
     // ---------- dialog store ----------
     // A and C share this one dialog: the board opens it from a React button, the
@@ -6652,6 +6676,19 @@ exports.inject = inject;
         borderRadius: 999,
         whiteSpace: "nowrap"
       },
+      crashStack: {
+        margin: "4px 0 0",
+        padding: "6px 8px",
+        background: "rgba(127,127,127,0.10)",
+        borderRadius: 6,
+        fontSize: 10,
+        lineHeight: 1.5,
+        whiteSpace: "pre-wrap",
+        wordBreak: "break-word",
+        maxHeight: 120,
+        overflow: "auto",
+        fontFamily: MONO
+      },
       autoBadge: {
         flex: "0 0 auto",
         fontSize: 10,
@@ -6809,7 +6846,21 @@ exports.inject = inject;
       }, []);
       React.useEffect(() => {
         load(true);
-        return subscribeBoard(() => load(true));
+        // A fetch that never settles must not read as "loading forever and the
+        // pane is empty": after 8s the board turns into a visible, retryable
+        // error instead.
+        const watchdog = setTimeout(() => {
+          setState((previous) =>
+            previous.loading && previous.data === null
+              ? { loading: false, error: "the board request did not settle in 8s — press Refresh", data: null }
+              : previous
+          );
+        }, 8000);
+        const unsubscribe = subscribeBoard(() => load(true));
+        return () => {
+          clearTimeout(watchdog);
+          unsubscribe();
+        };
       }, [load]);
       return {
         loading: state.loading,
@@ -8072,28 +8123,100 @@ exports.inject = inject;
     class BoardBoundary extends ReactComponentBase {
       constructor(props) {
         super(props);
-        this.state = { error: null };
+        this.state = { error: null, copied: false };
       }
       static getDerivedStateFromError(error) {
         return { error };
       }
-      componentDidCatch(error) {
+      componentDidCatch(error, info) {
+        // The real GUI has no devtools; the pane itself is the report. Both
+        // sinks are written so a console tail or the visible pane has it.
+        try {
+          // eslint-disable-next-line no-console
+          console.error("[dsh-claude-project-ui] board render failed", error, info);
+        } catch {
+          /* console may be unavailable */
+        }
         warn("the board failed to render", error);
       }
+      copyReport = () => {
+        const error = this.state.error;
+        const report = "dsh-claude-project-ui board error\n" + messageOf(error) + "\n\n" + stackLines(error);
+        try {
+          const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
+          if (clipboard && typeof clipboard.writeText === "function") {
+            clipboard.writeText(report).then(() => this.setState({ copied: true }), () => this.setState({ copied: false }));
+            return;
+          }
+        } catch {
+          /* fall through to "not copied" */
+        }
+        this.setState({ copied: false });
+      };
       render() {
         if (this.state.error !== null) {
-          const t = this.props.t;
+          const t = typeof this.props.t === "function" ? this.props.t : null;
+          // Literal t() calls (the i18n ledger scans the source) with a readable
+          // fallback if the table ever loses a key.
+          const say = (key, value, fallback) => (typeof value === "string" && value.length > 0 && value !== key ? value : fallback);
           return h(
             "div",
             { style: S.noCurrent, role: "alert" },
-            h("div", { style: S.noCurrentTitle }, t("board.crashed", { error: messageOf(this.state.error) }))
+            h(
+              "div",
+              { style: S.noCurrentTitle },
+              say("board.crashTitle", t === null ? null : t("board.crashTitle"), "项目看板渲染失败 / The project board failed to render")
+            ),
+            h(
+              "div",
+              { style: S.noCurrentBody },
+              say("board.crashBody", t === null ? null : t("board.crashBody"), "面板自己的错误；宿主接口是好的。把下面文本发给我即可定位。")
+            ),
+            h("pre", { style: S.crashStack }, messageOf(this.state.error)),
+            h("pre", { style: S.crashStack }, stackLines(this.state.error)),
+            h(
+              "div",
+              { style: { marginTop: 6, display: "flex", gap: 8, flexWrap: "wrap" } },
+              h(
+                "button",
+                { type: "button", style: S.button, onClick: this.copyReport },
+                this.state.copied
+                  ? say("board.crashCopied", t === null ? null : t("board.crashCopied"), "已复制")
+                  : say("board.crashCopy", t === null ? null : t("board.crashCopy"), "复制错误")
+              ),
+              h(
+                "button",
+                { type: "button", style: S.button, onClick: () => this.setState({ error: null, copied: false }) },
+                say("board.crashRetry", t === null ? null : t("board.crashRetry"), "重试")
+              )
+            )
           );
         }
         return this.props.children;
       }
     }
 
+    /** message + the first three stack frames: enough to locate a bundle error. */
+    function stackLines(error) {
+      const stack = typeof error?.stack === "string" ? error.stack : "";
+      if (stack.length === 0) return "(no stack)";
+      return stack.split("\n").slice(1, 4).join("\n");
+    }
+
     // ---------- project board tab ----------
+    /**
+     * The whole tab sits inside the boundary, not just the card list.
+     *
+     * A throw anywhere in the board (header strip, banner, convention line) used
+     * to unmount the pane and read as a black tab with no way to see the reason.
+     * With this wrapper the pane always renders something: the error, its first
+     * stack frames and a copy button. The header stays usable through a retry.
+     */
+    function BoardPane(props) {
+      const t = useT();
+      return h(BoardBoundary, { t }, h(BoardTab, props));
+    }
+
     function BoardTab(props) {
       const t = useT();
       const lang = useLang();
@@ -8256,18 +8379,20 @@ exports.inject = inject;
                   )
                 )
               ),
-          data.autoResolvedCount > 0
+          (data.autoResolvedCount ?? 0) > 0
             ? h(
                 "div",
                 { style: S.emptyLine, title: t("autoResolve.countHint") },
-                t("autoResolve.count", { count: data.autoResolvedCount, days: settings.autoResolveDays })
+                t("autoResolve.count", { count: data.autoResolvedCount, days: settings.autoResolveDays ?? 3 })
               )
             : null,
           board.loading && total === 0 ? h("div", { style: S.emptyLine }, t("board.loading")) : null,
           !board.loading && board.error === null && state === "no-threads"
             ? h(NoThreadsNotice, {
                 t,
-                projects: data.threads === null ? 0 : data.threads.projects,
+                // The host sends a COUNT here, not the thread list: coercing protects
+                // the notice from a shape change and from a missing field.
+                projects: data.threads !== null && typeof data.threads.projects === "number" ? data.threads.projects : 0,
                 // Whether one click can install the provider, and what to paste
                 // instead when this host cannot (src/threads-install.js).
                 install: data.install,
@@ -9164,6 +9289,28 @@ exports.inject = inject;
        * with it, and carries the one click that fixes the two inactive states
        * (through DSH's own plugin manager).
        */
+      /**
+       * Open dsh-auto-memory's own main panel.
+       *
+       * Its package registers the panel under the id "auto-memory" (its own
+       * PANEL_ID) and the sidebar's 「记忆」 row addresses the same id, so the
+       * layout service is the one programmatic entry — no route, no command.
+       * Returns false when this host cannot do it, and the block then shows the
+       * literal path instead of a button that does nothing.
+       */
+      function openAutoMemoryPanel() {
+        try {
+          const layout = layoutService !== undefined ? layoutService : service("layout");
+          if (layout !== null && layout !== undefined && typeof layout.selectPanel === "function") {
+            layout.selectPanel(AUTO_MEMORY_PANEL_ID);
+            return true;
+          }
+        } catch (error) {
+          warn("cannot open the memory panel", error);
+        }
+        return false;
+      }
+
       function renderMemory(container) {
         const block = settingsNode(doc, "div", "dsht-setting-block");
         addLine(block, t("memory.title"), "dsht-setting-title");
@@ -9183,11 +9330,50 @@ exports.inject = inject;
           if (typeof entry.memory.version === "string" && entry.memory.version.length > 0) {
             addLine(block, t("memory.version", { version: entry.memory.version }), "dsht-setting-hint");
           }
-          addLine(block, t("memory.how.write"), "dsht-setting-hint");
-          addLine(block, t("memory.how.change"), "dsht-setting-hint");
-          addLine(block, t("memory.how.trust"), "dsht-setting-hint");
-          addLine(block, t("memory.how.see"), "dsht-setting-hint");
-          addLine(block, t("memory.how.scope"), "dsht-setting-hint");
+          // The primary action: open its panel, where everything editable lives.
+          const row = settingsNode(doc, "div", "dsht-setting-row");
+          row.setAttribute("style", "display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap");
+          const open = settingsNode(doc, "button", "dsht-setting-button", t("memory.open"));
+          open.setAttribute("type", "button");
+          // Shown only when the click cannot work (no layout service, or the panel
+          // is not registered in this host): the literal path, never a dead button.
+          const fallback = settingsNode(doc, "span", "dsht-setting-hint", t("memory.openPath"));
+          fallback.setAttribute("style", "display:none");
+          open.addEventListener("click", () => {
+            if (openAutoMemoryPanel()) {
+              fallback.setAttribute("style", "display:none");
+              return;
+            }
+            fallback.setAttribute("style", "display:inline");
+          });
+          row.appendChild(open);
+          row.appendChild(fallback);
+          block.appendChild(row);
+          // Honest scope: it has no DSH settings of its own.
+          addLine(block, t("memory.noSettings"), "dsht-setting-hint");
+          // The five paragraphs are reference material, not settings: collapsed.
+          const toggle = settingsNode(doc, "button", "dsht-setting-button", t("memory.how"));
+          toggle.setAttribute("type", "button");
+          toggle.setAttribute("aria-expanded", "false");
+          toggle.setAttribute(
+            "style",
+            "background:transparent;border:none;padding:0;margin-top:6px;color:inherit;font:inherit;font-size:11px;opacity:0.65;cursor:pointer;text-decoration:underline"
+          );
+          const details = settingsNode(doc, "div", "dsht-setting-hint");
+          details.setAttribute("style", "display:none;margin-top:4px");
+          addLine(details, t("memory.how.write"), "dsht-setting-hint");
+          addLine(details, t("memory.how.change"), "dsht-setting-hint");
+          addLine(details, t("memory.how.trust"), "dsht-setting-hint");
+          addLine(details, t("memory.how.see"), "dsht-setting-hint");
+          addLine(details, t("memory.how.scope"), "dsht-setting-hint");
+          toggle.addEventListener("click", () => {
+            const expanded = details.style.display !== "none";
+            details.setAttribute("style", expanded ? "display:none;margin-top:4px" : "display:block;margin-top:4px");
+            toggle.setAttribute("aria-expanded", expanded ? "false" : "true");
+            toggle.textContent = expanded ? t("memory.how") : t("memory.howHide");
+          });
+          block.appendChild(toggle);
+          block.appendChild(details);
         } else {
           addLine(block, state === "installed" ? t("memory.installed.hint") : t("memory.missing.hint"), "dsht-setting-hint");
           if (entry.memory.available === true) {
@@ -9657,6 +9843,22 @@ exports.inject = inject;
         }
       };
       service = get;
+      // dsh-auto-memory's panel is opened through the layout service; ask for it
+      // explicitly so a client plugin's ctx.get actually sees it.
+      try {
+        if (typeof ctx.inject === "function") {
+          ctx.inject(["layout"], (scope) => {
+            try {
+              const found = scope.get("layout");
+              if (found !== undefined && found !== null) layoutService = found;
+            } catch (error) {
+              warn("cannot read the layout service", error);
+            }
+          });
+        }
+      } catch (error) {
+        warn("cannot ask for the layout service", error);
+      }
       const slots = get("slots");
       let injector = null;
       // Entry E: our two sections inside dsh-threads' own project settings.
@@ -9749,7 +9951,7 @@ exports.inject = inject;
           // The pane's inject hands us the conversation this tab sits beside: the
           // board's "current project" is resolved from it (open the tab directly
           // and there is no other source for that id).
-          slots.register({ name: "sidebar.right.pane.tab", key: TAB_ID, inject: (sessionId) => ({ sessionId }) }, BoardTab)
+          slots.register({ name: "sidebar.right.pane.tab", key: TAB_ID, inject: (sessionId) => ({ sessionId }) }, BoardPane)
         );
         slots.inject("sidebar.right.pane.tab.title", () =>
           slots.register({ name: "sidebar.right.pane.tab.title", key: TAB_ID, inject: () => ({}) }, TabTitle)
@@ -9980,6 +10182,9 @@ exports.inject = inject;
         autoResolvePlan,
         autoResolveDue,
         threadsConflictView,
+        BoardBoundary,
+        BoardPane,
+        stackLines,
         focusSettingsNameInput
       }
     };

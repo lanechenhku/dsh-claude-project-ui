@@ -203,6 +203,8 @@ export async function runClientChecks(check, clientPath) {
   const { projectIconId, PROJECT_ICON_IDS, PROJECT_ICON_CHOICES } = helpers;
   const { createSettingsInjector, focusSettingsNameInput, noCurrentProjectNote, installView, sidebarProjectOrder, threadsConflictView } = helpers;
   const { autoResolvePlan, autoResolveDue } = helpers;
+  const { BoardBoundary, stackLines } = helpers;
+  const tZh = (key, params) => translate("zh", key, params);
 
 
   /**
@@ -649,6 +651,74 @@ export async function runClientChecks(check, clientPath) {
     }
   });
 
+
+
+
+  check("settings: the auto-memory block opens its panel, or names the path, and folds the manual", () => {
+    const source = ourSource();
+    // The target is dsh-auto-memory's own panel id, opened through the layout
+    // service (its package has no DSH settings of its own).
+    if (!source.includes('const AUTO_MEMORY_PANEL_ID = "auto-memory"')) throw new Error("the panel id is missing");
+    if (!source.includes("layout.selectPanel(AUTO_MEMORY_PANEL_ID)")) throw new Error("the open button does not select the panel");
+    if (!source.includes('ctx.inject(["layout"]')) throw new Error("the layout service is not injected");
+    if (!source.includes('service("layout")')) throw new Error("the layout service has no fallback lookup");
+    if (!source.includes("function openAutoMemoryPanel()")) throw new Error("no guarded opener");
+    // No programmatic entry -> the literal path, and an honest "no settings" line.
+    if (!source.includes('"memory.openPath"')) throw new Error("the fallback path is not rendered");
+    if (!source.includes('"memory.noSettings"')) throw new Error("the block does not say it has no settings");
+    // Long manual starts hidden and is a toggle, not a wall of text.
+    if (!source.includes('details.setAttribute("style", "display:none;margin-top:4px")')) throw new Error("the manual is not collapsed by default");
+    if (!source.includes('"memory.how"') || !source.includes('"memory.howHide"')) throw new Error("the fold toggle is missing");
+    if (!source.includes('toggle.setAttribute("aria-expanded"')) throw new Error("the toggle has no aria state");
+    // The path text is only revealed when the click cannot work.
+    if (!source.includes('fallback.setAttribute("style", "display:none")')) throw new Error("the fallback path is not initially hidden");
+  });
+
+  check("board: the real failing payload renders the empty state, and a crash renders a readable pane", () => {
+    // The exact shape the GUI reported: 29 projects, no current project, empty
+    // usage, threads.projects as a NUMBER (not an array), no conflict.
+    const projects = Array.from({ length: 29 }, (_, index) => ({ id: "project-" + index, title: "P" + index, threads: [] }));
+    const real = {
+      projects,
+      workspaces: Array.from({ length: 21 }, (_, index) => ({ id: "w" + index })),
+      currentProjectId: null,
+      sandbox: { available: true },
+      threads: { installed: true, owner: "vendored", projects: 29, conflict: false, error: null, upstream: { enabled: false, reason: null } },
+      install: null,
+      conventions: { projectId: null, projectTitle: null, items: [] },
+      usage: { projectId: null, rows: [], total: null, pending: 0 }
+    };
+    // "board" (not loading, not an error), and the null current project keeps a
+    // visible explanation instead of nothing.
+    if (boardState(real) !== "board") throw new Error("the real payload fell into state " + boardState(real));
+    const note = noCurrentProjectNote(tZh, real.projects.length);
+    if (note === null || typeof note.title !== "string" || note.title.length === 0) throw new Error("no-current note is missing");
+    if (note.body.length === 0 || note.hint.length === 0) throw new Error("the note lost its explanation");
+    // usage.total = null must not reach arithmetic: it normalises to a zero block.
+    const usage = usageBlock(real.usage);
+    if (usage.total === null || typeof usage.total !== "object" || usage.total.total !== 0) throw new Error("usage.total did not normalise");
+    if (!Array.isArray(usage.rows) || usage.rows.length !== 0) throw new Error("empty usage rows became " + JSON.stringify(usage.rows));
+    if (conventionsLine(real) !== null) throw new Error("conventions rendered without a current project");
+    // A render error becomes a visible report, never a blank pane.
+    const derived = BoardBoundary.getDerivedStateFromError(new Error("boom"));
+    if (!(derived.error instanceof Error) || derived.error.message !== "boom") throw new Error("the boundary did not keep the error");
+    const stack = stackLines(new Error("boom"));
+    if (typeof stack !== "string" || stack.length === 0) throw new Error("no stack excerpt");
+    const source = ourSource();
+    for (const expected of [
+      "function BoardPane(props)",
+      "h(BoardBoundary, { t }, h(BoardTab, props))",
+      "console.error(\"[dsh-claude-project-ui] board render failed\"",
+      "board.crashCopy",
+      "slice(1, 4)",
+      "(data.autoResolvedCount ?? 0) > 0",
+      'typeof data.threads.projects === "number"'
+    ]) {
+      if (!source.includes(expected)) throw new Error("board crash handling is missing: " + expected);
+    }
+    // The tab registration uses the wrapping pane, not the bare tab.
+    if (!fullSource().includes("}, BoardPane)")) throw new Error("the tab still registers the unwrapped BoardTab");
+  });
 
   check("sidebar: the collapsed list is the first 8 rows, and the more row appears past 8", () => {
     const item = (id, pinned) => ({ id, title: "T-" + id, pinned });
