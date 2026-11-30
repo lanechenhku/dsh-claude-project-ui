@@ -23,7 +23,7 @@
 **从 0.5.1 起，本包内含它的代码**（真实的重分发，不是「在其之上」的客套）：`vendored at 469f32c`
 （fork tag `v0.2.0-baseline` = npm `0.2.0`，逐个文件 sha256 核对），MIT，`Copyright (c) 2026 fky`。
 许可原文逐字节保存在 [`vendor/dsh-threads/LICENSE`](vendor/dsh-threads/LICENSE)，来源、逐字节哈希与
-**我们对它做的全部改动**（7 处内联补丁 + 2 条侧栏样式修复）清单在 [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md)，
+**我们对它做的全部改动**（8 处内联补丁 + 2 条侧栏样式修复）清单在 [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md)，
 完整的第三方声明在 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 
 为什么是「合并进我们唯一的 client bundle」而不是「直接作为第二个插件装进来」：DSH 一个包只能有一个
@@ -176,6 +176,8 @@ client 入口（`exports["./client"]`），所以上游的浏览器半边只能�
   所以模型工具加的也会出现在这里；保存后主对话和每个讨论串的注入立刻刷新。
   看板里也有一条同一入口的轻量行——**主入口在项目看板，不在设置**：没有约定时是「还没有项目约定 — 写一条…」，
   已有约定时是「项目约定 · N 条 — 点开编辑」；两处点开的是同一个编辑器，不是二选一。
+- 项目行右上「⋮」→「设置」打开的是这套**五节**项目设置（通用 / 记忆 / 环境 / 使用情况 / 高级），不是上游那三节；
+  上游对话框只在没有我们这半边时回退。重命名、图标、目标都在「通用」里，写回 dsh-threads 自己的记录。
 - **当前项目卡里一排项目入口**（都在看板里，不用进设置）：
   - **项目目标**：一个多行「你想做些什么？」字段，保存后写进 dsh-threads 的项目记录（就是 `context_brief` 里「目标：」那份，
     不另存），并注入主对话与每个讨论串；⌘/Ctrl+Enter 也能保存。
@@ -571,7 +573,7 @@ dsh plugin --profile web add dsh-claude-project-ui
 
 ```sh
 npm test              # 宿主检查 + 浏览器半边检查 + 内嵌核对（test/harness.mjs, test/client-checks.mjs, test/vendor-checks.mjs）
-npm run sync-client   # 按 vendor/dsh-threads/dist/client.js 重新生成内联段（含 7 处补丁）
+npm run sync-client   # 按 vendor/dsh-threads/dist/client.js 重新生成内联段（含 8 处补丁）
 npm run check-client  # 只检查内联段是否过期（不写文件；prepublishOnly 会跑）
 node test/spec-check.mjs  # 工具定义 vs 宿主 DSL
 ```
@@ -794,6 +796,9 @@ one flat list of projects:
   main conversation and every thread right away. The board is the primary entry, not the settings: with no
   convention it shows "No project conventions yet — write one…", with some it shows "Project conventions · N —
   open to edit". Both doors open the same editor — redundant on purpose, never either/or.
+- A project row's ⋮ → **Settings** opens this **five-section** dialog (General / Memory / Environment / Usage / Advanced),
+  not upstream's three; the upstream dialog is only the fallback when this half is not mounted. Rename, icon and goal live
+  in General, and every write goes back to dsh-threads' own record.
 - **One row of project entries in the current-project card** (all in the board, no trip to settings):
   - **Project goal**: the multi-line "What are you trying to do?" field. Saving writes dsh-threads' own project record
     (the same `goal` field `context_brief` prints as "目标：", never a copy) and injects it into the main conversation
@@ -1237,7 +1242,7 @@ There is **no compile step**: `exports` points straight at `src/`, and the brows
 
 ```sh
 npm test              # host checks + browser-half checks + vendored integrity
-npm run sync-client   # regenerate the inlined block from vendor/dsh-threads/dist/client.js (+ the 7 patches)
+npm run sync-client   # regenerate the inlined block from vendor/dsh-threads/dist/client.js (+ the 8 patches)
 npm run check-client  # check whether the block is stale (writes nothing; prepublishOnly runs it)
 node test/spec-check.mjs  # tool definitions vs the host DSL
 ```

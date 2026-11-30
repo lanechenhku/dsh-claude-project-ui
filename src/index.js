@@ -28,7 +28,7 @@ import { addFolder, grantFolders, loadFolders, loadFoldersSync, removeFolder } f
 import { defaultWorkspaceStorage, setMainFolder, setWorkspaceFolder } from "./mainfolder.js";
 import { listWorkspaces, workspaceRows } from "./workspaces.js";
 import { loadSettings, saveSettings } from "./settings.js";
-import { kbIndexText, loadKb, loadKbSync } from "./kb.js";
+import { kbChars, kbIndexText, loadKb, loadKbSync } from "./kb.js";
 import { addConvention, conventionsOf, removeConvention } from "./conventions.js";
 import { usageSnapshot } from "./usage.js";
 import { boardContextText, boardView, convergeThreads, loadBoard, loadBoardSync } from "./board.js";
@@ -275,6 +275,10 @@ export async function apply(ctx, config) {
   const SETTINGS_ROUTE = "/project-hub/settings";
   const CONVENTIONS_ROUTE = "/project-hub/conventions";
   const REFRESH_ROUTE = "/project-hub/refresh";
+  // One project's own data for the settings dialog: the board snapshot only
+  // carries the *current* project's conventions and usage, and the dialog can be
+  // opened from any project's ⋮ menu.
+  const PROJECT_ROUTE = "/project-hub/project";
   const THREADS_INSTALL_ROUTE = "/project-hub/threads-install";
   const readBody = (req) =>
     new Promise((resolve, reject) => {
@@ -762,6 +766,76 @@ export async function apply(ctx, config) {
   } catch (error) {
     warn("cannot register the conventions route: " + String(error));
     breadcrumb("conventions route failed: " + String(error));
+  }
+
+  // ---- one project, for the settings dialog (read-only) ----
+  //
+  // The board snapshot answers for the current project only; this route answers
+  // for any project the user opened settings on. Read-only: every write still
+  // goes through its own route (conventions / folders) or dsh-threads' RPC.
+  try {
+    const webServer = ctx.webServer;
+    if (webServer !== undefined && webServer !== null && typeof webServer.register === "function") {
+      const off = webServer.register({
+        kind: "exact",
+        path: PROJECT_ROUTE,
+        handler: async (req, res) => {
+          const reply = (status, payload) => {
+            res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify(payload));
+          };
+          try {
+            if (req.method !== "POST") return reply(405, { ok: false, error: "只支持 POST" });
+            const raw = await readBody(req);
+            const body = JSON.parse(raw.length > 0 ? raw : "{}");
+            const projectId = typeof body.projectId === "string" ? body.projectId.trim() : "";
+            const projects = await registry.projects();
+            const project = projects.find((candidate) => candidate.id === projectId);
+            if (project === undefined) return reply(404, { ok: false, error: "没有这个项目" });
+            const threads = await registry.threadsOf(project.id);
+            const kb = await loadKb(store, project.id);
+            const folders = await loadFolders(store, project.id);
+            const usage = await usageSnapshot(store, project.id, threads, {
+              query: runtime.sessionQuery(),
+              controller: runtime.sessionController()
+            });
+            // The workspace record places NEW sessions; the dialog only shows it.
+            const workspace = (await listWorkspaces(workspaceFile())).find((entry) => entry.id === project.workspaceId) ?? null;
+            reply(200, {
+              ok: true,
+              project: {
+                id: project.id,
+                title: project.title,
+                folder: project.folder,
+                goal: project.goal,
+                icon: project.icon,
+                archived: project.archived === true,
+                workspaceId: project.workspaceId,
+                extraFolders: folders.folders,
+                upstreamFolders: project.extraFolders ?? []
+              },
+              conventions: conventionsOf(kb),
+              kb: { count: kb.docs.length, chars: kbChars(kb) },
+              usage,
+              workspace:
+                project.workspaceId.length === 0
+                  ? null
+                  : workspace === null
+                    ? { id: project.workspaceId, path: null, title: null, missing: true }
+                    : { id: workspace.id, path: workspace.path, title: workspace.title, missing: false },
+              sandbox: { available: runtime.sandboxAvailable() }
+            });
+          } catch (error) {
+            reply(400, { ok: false, error: String(error?.message ?? error) });
+          }
+        }
+      });
+      if (typeof off === "function") ctx.effect?.(() => off, "dsh-claude-project-ui: project route");
+      breadcrumb("project route at " + PROJECT_ROUTE);
+    }
+  } catch (error) {
+    warn("cannot register the project route: " + String(error));
+    breadcrumb("project route failed: " + String(error));
   }
 
   // ---- rebuild the injected prompt text (the panel after changing a project) ----

@@ -94,7 +94,28 @@ export const PATCHES = [
       '',
       '/** One thread in the list: state mark, number and title, time; what it waits on; its files and branch. */'
     ].join("\n")
-  ]
+  ],
+  [
+    "the ⋮ menu's 设置 opens the host bundle's own project settings instead of upstream's three-section dialog",
+    '\t\topenSettings: (project) => setSettingsId(project.id),',
+    [
+      '\t\topenSettings: (project) => {',
+      '\t\t\t// The host bundle can offer its own Claude-shaped settings dialog; use it',
+      '\t\t\t// when present, and keep the upstream dialog as the fallback. (patched by',
+      '\t\t\t// dsh-claude-project-ui)',
+      '\t\t\tconst bridge = typeof globalThis !== "undefined" ? globalThis.__dshProjectHubSettings : void 0;',
+      '\t\t\tif (typeof bridge === "function") {',
+      '\t\t\ttry {',
+      '\t\t\t\tbridge(project);',
+      '\t\t\t} catch {',
+      '\t\t\t\tsetSettingsId(project.id);',
+      '\t\t\t}',
+      '\t\t\treturn;',
+      '\t\t\t}',
+      '\t\t\tsetSettingsId(project.id);',
+      '\t\t},'
+    ].join("\n")
+  ],
 ];
 
 /** Apply {@link PATCHES}; throws when an anchor moved. */

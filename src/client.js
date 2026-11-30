@@ -2538,7 +2538,21 @@ function useProjectActions({ projects, t, pinSession, afterArchive }) {
 			id: project.id,
 			notify
 		})),
-		openSettings: (project) => setSettingsId(project.id),
+		openSettings: (project) => {
+			// The host bundle can offer its own Claude-shaped settings dialog; use it
+			// when present, and keep the upstream dialog as the fallback. (patched by
+			// dsh-claude-project-ui)
+			const bridge = typeof globalThis !== "undefined" ? globalThis.__dshProjectHubSettings : void 0;
+			if (typeof bridge === "function") {
+			try {
+				bridge(project);
+			} catch {
+				setSettingsId(project.id);
+			}
+			return;
+			}
+			setSettingsId(project.id);
+		},
 		toggleArchive: (project) => run(async () => {
 			await callHost(project.archived ? "projects.unarchive" : "projects.archive", { id: project.id });
 			if (afterArchive !== void 0) setTimeout(afterArchive, 120);
@@ -4482,6 +4496,9 @@ exports.inject = inject;
     const SETTINGS_ROUTE = "/project-hub/settings";
     const CONVENTIONS_ROUTE = "/project-hub/conventions";
     const REFRESH_ROUTE = "/project-hub/refresh";
+    const PROJECT_ROUTE = "/project-hub/project";
+    /** The five sections the settings dialog offers, in Claude's order. */
+    const PROJECT_SETTINGS_SECTIONS = ["general", "memory", "environment", "usage", "advanced"];
     const THREADS_INSTALL_ROUTE = "/project-hub/threads-install";
     /**
      * dsh-threads' own browser API (its RPC table): the panel changes the goal,
@@ -4677,6 +4694,32 @@ exports.inject = inject;
         "extras.nameLabel": "项目名称",
         "extras.iconLabel": "图标",
         "extras.iconAuto": "自动：按项目散列，和侧栏同一套单色图标",
+        "ps.title": "项目设置",
+        "ps.section.general": "通用",
+        "ps.section.memory": "记忆",
+        "ps.section.environment": "环境",
+        "ps.section.usage": "使用情况",
+        "ps.section.advanced": "高级",
+        "ps.loading": "读取中…",
+        "ps.failed": "读取失败：{error}",
+        "ps.close": "关闭",
+        "ps.general.name": "名称和图标",
+        "ps.general.nameHint": "改名会同步到侧栏、看板和这个标题。",
+        "ps.general.save": "保存名称",
+        "ps.general.folder": "文件夹",
+        "ps.general.folderHint": "主文件夹与辅助文件夹都在文件夹弹窗里改。",
+        "ps.general.openFolder": "打开文件夹设置…",
+        "ps.memory.kb": "知识库",
+        "ps.memory.kbSummary": "知识库 {count} 篇 · {chars} 字；长文档用 kb_add / knowledge_search 管理。",
+        "ps.env.aux": "辅助文件夹",
+        "ps.env.count": "{count} 个",
+        "ps.env.manage": "管理…",
+        "ps.env.workspace": "工作区文件夹",
+        "ps.env.noWorkspace": "没有对应的 workspace 记录",
+        "ps.env.change": "切换…",
+        "ps.advanced.archive": "归档项目",
+        "ps.advanced.hint": "归档会把主对话和讨论串一起移出侧栏，不删除任何内容。",
+
         "extras.save": "保存",
         "extras.cancel": "取消",
         "extras.archive": "归档",
@@ -4843,6 +4886,32 @@ exports.inject = inject;
         "extras.nameLabel": "Project name",
         "extras.iconLabel": "Icon",
         "extras.iconAuto": "Automatic: hashed from the project, same monochrome set as the sidebar",
+        "ps.title": "Project settings",
+        "ps.section.general": "General",
+        "ps.section.memory": "Memory",
+        "ps.section.environment": "Environment",
+        "ps.section.usage": "Usage",
+        "ps.section.advanced": "Advanced",
+        "ps.loading": "Loading…",
+        "ps.failed": "Could not load: {error}",
+        "ps.close": "Close",
+        "ps.general.name": "Name and icon",
+        "ps.general.nameHint": "The new name follows to the sidebar, the board and this title.",
+        "ps.general.save": "Save name",
+        "ps.general.folder": "Folder",
+        "ps.general.folderHint": "The main folder and the auxiliary mounts are changed in the folder dialog.",
+        "ps.general.openFolder": "Open folder settings…",
+        "ps.memory.kb": "Knowledge base",
+        "ps.memory.kbSummary": "Knowledge base: {count} documents · {chars} characters; long documents live in kb_add / knowledge_search.",
+        "ps.env.aux": "Auxiliary folders",
+        "ps.env.count": "{count}",
+        "ps.env.manage": "Manage…",
+        "ps.env.workspace": "Workspace folder",
+        "ps.env.noWorkspace": "No workspace record",
+        "ps.env.change": "Change…",
+        "ps.advanced.archive": "Archive project",
+        "ps.advanced.hint": "Archiving moves the main conversation and its threads out of the sidebar; nothing is deleted.",
+
         "extras.save": "Save",
         "extras.cancel": "Cancel",
         "extras.archive": "Archive",
@@ -5502,6 +5571,20 @@ exports.inject = inject;
         });
     }
 
+    /** One project's own settings data (any project, not just the current one). */
+    function fetchProject(projectId) {
+      return fetch(PROJECT_ROUTE, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId })
+      })
+        .then((response) => response.json())
+        .then((json) => {
+          if (!json || json.ok !== true) throw new Error((json && json.error) || "project route returned nothing");
+          return json;
+        });
+    }
+
     /** Persist one preference change in this plugin's own settings file. */
     function postSettings(patch) {
       return fetch(SETTINGS_ROUTE, {
@@ -5803,6 +5886,54 @@ exports.inject = inject;
       toggle(anchor) {
         if (panelStore.snapshot.open) panelStore.hide();
         else panelStore.show(anchor);
+      }
+    };
+
+
+    /**
+     * The project settings dialog (the ⋮ menu's 设置).
+     *
+     * One dialog, opened for one project id: dsh-threads' own ⋮ menu calls the
+     * bridge this half installs (globalThis.__dshProjectHubSettings), so the item
+     * opens THIS dialog instead of upstream's three-section one. The upstream
+     * dialog stays as the fallback when this half is not mounted at all.
+     */
+    const projectSettingsStore = {
+      snapshot: { open: false, projectId: null, section: "general" },
+      listeners: new Set(),
+      subscribe(listener) {
+        projectSettingsStore.listeners.add(listener);
+        return () => {
+          projectSettingsStore.listeners.delete(listener);
+        };
+      },
+      getSnapshot() {
+        return projectSettingsStore.snapshot;
+      },
+      show(projectId, section) {
+        const id = typeof projectId === "string" ? projectId : "";
+        if (id.length === 0) return;
+        // One overlay at a time, like every other dialog here.
+        dialogStore.hide();
+        panelStore.hide();
+        projectSettingsStore.snapshot = {
+          open: true,
+          projectId: id,
+          section: PROJECT_SETTINGS_SECTIONS.includes(section) ? section : "general"
+        };
+        notifyAll(projectSettingsStore.listeners, "project settings");
+      },
+      setSection(section) {
+        if (!projectSettingsStore.snapshot.open) return;
+        const next = PROJECT_SETTINGS_SECTIONS.includes(section) ? section : "general";
+        if (projectSettingsStore.snapshot.section === next) return;
+        projectSettingsStore.snapshot = { ...projectSettingsStore.snapshot, section: next };
+        notifyAll(projectSettingsStore.listeners, "project settings");
+      },
+      hide() {
+        if (!projectSettingsStore.snapshot.open) return;
+        projectSettingsStore.snapshot = { open: false, projectId: null, section: "general" };
+        notifyAll(projectSettingsStore.listeners, "project settings");
       }
     };
 
@@ -6156,6 +6287,47 @@ exports.inject = inject;
         cursor: "pointer",
         margin: "0 0 " + SPACE + "px"
       },
+      // ---- project settings dialog (five sections) ----
+      psDialog: {
+        width: "min(760px, 100%)",
+        maxHeight: "calc(100vh - 64px)",
+        display: "flex",
+        background: "Canvas",
+        color: "CanvasText",
+        border: "1px solid " + BORDER_STRONG,
+        borderRadius: 12,
+        overflow: "hidden",
+        font: "13px/1.55 " + TEXT_FONT
+      },
+      psNav: {
+        flex: "0 0 168px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 2,
+        padding: 12,
+        borderRight: "1px solid " + BORDER,
+        background: "rgba(127,127,127,0.04)",
+        overflowY: "auto"
+      },
+      psNavTitle: { fontSize: 12, fontWeight: 600, marginBottom: 8, opacity: 0.8 },
+      psNavItem: {
+        border: "none",
+        background: "transparent",
+        color: "inherit",
+        textAlign: "left",
+        borderRadius: 8,
+        padding: "5px 8px",
+        fontSize: 12,
+        lineHeight: 1.5,
+        cursor: "pointer",
+        opacity: 0.7
+      },
+      psNavItemActive: { background: "rgba(76,141,255,0.12)", color: ACCENT, opacity: 1 },
+      psMain: { flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column" },
+      psHead: { display: "flex", alignItems: "center", gap: SPACE, padding: "12px 16px", borderBottom: "1px solid " + BORDER },
+      psTitle: { flex: "1 1 auto", minWidth: 0, fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+      psBody: { flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: "12px 16px 20px" },
+      psNameRow: { display: "flex", alignItems: "center", gap: 6, marginTop: 6 },
       // ---- project extras: goal, folders / usage / name / archive row ----
       extras: { marginTop: SPACE, display: "flex", flexDirection: "column", gap: 6 },
       extrasRow: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 4, marginTop: 6 },
@@ -7050,6 +7222,7 @@ exports.inject = inject;
             // re-read the board so the field shows what the record holds.
             postRefresh().catch(() => {});
             invalidateBoard();
+            if (typeof props.onSaved === "function") props.onSaved();
           },
           (failure) => {
             setBusy(false);
@@ -7319,6 +7492,344 @@ exports.inject = inject;
         usageOpen ? h(UsagePanel, { usage, t }) : null,
         error !== null ? h("div", { style: S.error }, t("extras.failed", { error })) : null
       );
+    }
+
+    // ---------- project settings (the ⋮ menu's 设置, five sections) ----------
+    /**
+     * The Claude-shaped project settings dialog.
+     *
+     * Five sections, and each one is a real entry, not a shell: general (name /
+     * icon / goal / folder), memory (our conventions editor + the knowledge-base
+     * summary), environment (auxiliary folders and the workspace folder), usage
+     * (the UsagePanel above) and advanced (archive, with a second click). Every
+     * write goes to its owner: dsh-threads' RPC for title / icon / archive, our
+     * conventions route for the rules, the folder dialog for mounts.
+     */
+    function ProjectSettingsDialog() {
+      const state = useStore(projectSettingsStore.subscribe, projectSettingsStore.getSnapshot);
+      const t = useT();
+      const [data, setData] = React.useState(null);
+      const [loading, setLoading] = React.useState(false);
+      const [error, setError] = React.useState(null);
+      const [name, setName] = React.useState("");
+      const [busy, setBusy] = React.useState(false);
+      const [actionError, setActionError] = React.useState(null);
+      const [archiveConfirm, setArchiveConfirm] = React.useState(false);
+
+      // A different project is a different dialog: drop the old data first.
+      React.useEffect(() => {
+        setData(null);
+        setName("");
+        setError(null);
+        setActionError(null);
+        setArchiveConfirm(false);
+      }, [state.open, state.projectId]);
+
+      const reload = React.useCallback(() => {
+        if (!state.open || state.projectId === null) return undefined;
+        let alive = true;
+        setLoading(true);
+        fetchProject(state.projectId).then(
+          (json) => {
+            if (!alive) return;
+            setData(json);
+            setLoading(false);
+            setError(null);
+            setName(String(json.project?.title ?? ""));
+          },
+          (failure) => {
+            if (!alive) return;
+            setLoading(false);
+            setError(messageOf(failure));
+          }
+        );
+        return () => {
+          alive = false;
+        };
+      }, [state.open, state.projectId]);
+      React.useEffect(reload, [reload]);
+
+      // Usage for a cold thread is computed on the host: ask again while any row
+      // is still unknown, stop as soon as the host says none is pending.
+      const usage = usageBlock(data === null ? null : data.usage);
+      React.useEffect(() => {
+        if (!state.open || usage.pending <= 0) return undefined;
+        const timer = setTimeout(() => reload(), 1500);
+        return () => clearTimeout(timer);
+      }, [state.open, usage.pending, reload]);
+
+      React.useEffect(() => {
+        if (!state.open) return undefined;
+        const onKey = (event) => {
+          if (event.key === "Escape") projectSettingsStore.hide();
+        };
+        try {
+          document.addEventListener("keydown", onKey, true);
+        } catch {
+          return undefined;
+        }
+        return () => {
+          try {
+            document.removeEventListener("keydown", onKey, true);
+          } catch {
+            // a document that refuses the removal is not worth failing over
+          }
+        };
+      }, [state.open]);
+
+      if (!state.open) return null;
+      const project = data === null ? null : data.project;
+      const done = () => {
+        setBusy(false);
+        postRefresh().catch(() => {});
+        invalidateBoard();
+        reload();
+      };
+      const fail = (failure) => {
+        setBusy(false);
+        setActionError(messageOf(failure));
+      };
+      const run = (task) => {
+        if (busy) return;
+        setBusy(true);
+        setActionError(null);
+        task().then(done, fail);
+      };
+      const saveName = () => {
+        if (project === null) return;
+        const title = name.trim();
+        if (title.length === 0 || title === project.title) return;
+        run(() => callThreadsHost("projects.update", { id: project.id, title }));
+      };
+      const pickIcon = (icon) => {
+        if (project === null) return;
+        run(() => callThreadsHost("projects.update", { id: project.id, icon }));
+      };
+      const archive = () => {
+        if (project === null || busy) return;
+        if (!archiveConfirm) {
+          setArchiveConfirm(true);
+          return;
+        }
+        setArchiveConfirm(false);
+        run(() => callThreadsHost("projects.archive", { id: project.id }));
+      };
+      const sections = [
+        { id: "general", label: t("ps.section.general") },
+        { id: "memory", label: t("ps.section.memory") },
+        { id: "environment", label: t("ps.section.environment") },
+        { id: "usage", label: t("ps.section.usage") },
+        { id: "advanced", label: t("ps.section.advanced") }
+      ];
+      const section = PROJECT_SETTINGS_SECTIONS.includes(state.section) ? state.section : "general";
+      const iconGrid = project === null
+        ? null
+        : h(
+            "div",
+            { style: S.iconRow },
+            h(
+              "button",
+              {
+                type: "button",
+                style: project.icon === "folder" ? S.iconChipOn : S.iconChip,
+                title: t("extras.iconAuto"),
+                "aria-label": t("extras.iconAuto"),
+                "aria-pressed": project.icon === "folder",
+                disabled: busy,
+                onClick: () => pickIcon("folder")
+              },
+              h(ProjectIconGlyph, { id: "folder", size: 16 })
+            ),
+            PROJECT_ICON_CHOICES.map((icon) =>
+              h(
+                "button",
+                {
+                  key: icon,
+                  type: "button",
+                  style: icon === project.icon ? S.iconChipOn : S.iconChip,
+                  title: icon,
+                  "aria-label": icon,
+                  "aria-pressed": icon === project.icon,
+                  disabled: busy,
+                  onClick: () => pickIcon(icon)
+                },
+                h(ProjectIconGlyph, { id: icon, size: 16 })
+              )
+            )
+          );
+      const body =
+        data === null
+          ? error !== null
+            ? h("div", { style: S.error }, t("ps.failed", { error }))
+            : h("div", { style: S.emptyLine }, t("ps.loading"))
+          : section === "general"
+            ? h(
+                "div",
+                null,
+                h("div", { style: S.subLabel }, t("ps.general.name")),
+                h("div", { style: S.hint }, t("ps.general.nameHint")),
+                h(
+                  "div",
+                  { style: S.psNameRow },
+                  h("input", {
+                    type: "text",
+                    style: S.input,
+                    value: name,
+                    maxLength: 60,
+                    disabled: busy,
+                    onChange: (event) => setName(String(event.target.value ?? "")),
+                    onKeyDown: (event) => {
+                      if (event.key === "Enter") saveName();
+                    }
+                  }),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      style: busy || name.trim().length === 0 || name.trim() === project.title ? S.buttonDisabled : S.button,
+                      disabled: busy || name.trim().length === 0 || name.trim() === project.title,
+                      onClick: saveName
+                    },
+                    t("ps.general.save")
+                  )
+                ),
+                iconGrid,
+                h(GoalEditor, { project, t, onSaved: reload }),
+                h("div", { style: S.subLabel }, t("ps.general.folder")),
+                h("div", { style: S.path, title: project.folder }, project.folder || "—"),
+                h("div", { style: S.hint }, t("ps.general.folderHint")),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    style: S.button,
+                    onClick: () => dialogStore.showProject(project, { sandboxAvailable: data.sandbox.available === true })
+                  },
+                  t("ps.general.openFolder")
+                )
+              )
+            : section === "memory"
+              ? h(
+                  "div",
+                  null,
+                  h(ConventionsSection, { t, conventions: conventionsBlock(data.conventions), onChanged: reload }),
+                  h("div", { style: S.subLabel }, t("ps.memory.kb")),
+                  h("div", { style: S.hint }, t("ps.memory.kbSummary", { count: data.kb.count, chars: data.kb.chars }))
+                )
+              : section === "environment"
+                ? h(
+                    "div",
+                    null,
+                    h(
+                      "div",
+                      { style: S.subLabel },
+                      t("ps.env.aux") + " · " + t("ps.env.count", { count: data.project.extraFolders.length })
+                    ),
+                    data.project.extraFolders.length === 0
+                      ? h("div", { style: S.emptyLine }, "—")
+                      : data.project.extraFolders.map((folder) => h("div", { key: folder, style: S.path, title: folder }, folder)),
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        style: S.button,
+                        onClick: () => dialogStore.showProject(project, { sandboxAvailable: data.sandbox.available === true })
+                      },
+                      t("ps.env.manage")
+                    ),
+                    h("div", { style: S.subLabel }, t("ps.env.workspace")),
+                    h(
+                      "div",
+                      { style: S.path, title: data.workspace === null ? "" : data.workspace.path || "" },
+                      data.workspace === null || data.workspace.path === null ? t("ps.env.noWorkspace") : data.workspace.path
+                    ),
+                    data.workspace === null
+                      ? null
+                      : h(
+                          "button",
+                          {
+                            type: "button",
+                            style: S.button,
+                            onClick: () => dialogStore.showProject(project, { sandboxAvailable: data.sandbox.available === true })
+                          },
+                          t("ps.env.change")
+                        )
+                  )
+                : section === "usage"
+                  ? h(UsagePanel, { usage, t })
+                  : h(
+                      "div",
+                      null,
+                      h("div", { style: S.subLabel }, t("ps.section.advanced")),
+                      h("div", { style: S.hint }, t("ps.advanced.hint")),
+                      project.archived === true
+                        ? h("span", { style: S.chipLabel }, t("extras.archived"))
+                        : h(
+                            "button",
+                            {
+                              type: "button",
+                              style: archiveConfirm ? S.chipButtonDanger : S.button,
+                              disabled: busy,
+                              onClick: archive
+                            },
+                            archiveConfirm ? t("extras.archiveConfirm") : t("ps.advanced.archive")
+                          ),
+                      archiveConfirm
+                        ? h("button", { type: "button", style: S.ghost, onClick: () => setArchiveConfirm(false) }, t("extras.cancel"))
+                        : null
+                    );
+      const tree = h(
+        "div",
+        {
+          style: S.scrim,
+          onMouseDown: (event) => {
+            if (event.target === event.currentTarget) projectSettingsStore.hide();
+          }
+        },
+        h(
+          "div",
+          { style: S.psDialog, role: "dialog", "aria-label": t("ps.title") },
+          h(
+            "div",
+            { style: S.psNav },
+            h("div", { style: S.psNavTitle }, t("ps.title")),
+            sections.map((item) =>
+              h(
+                "button",
+                {
+                  key: item.id,
+                  type: "button",
+                  style: section === item.id ? { ...S.psNavItem, ...S.psNavItemActive } : S.psNavItem,
+                  "aria-current": section === item.id ? "page" : undefined,
+                  onClick: () => projectSettingsStore.setSection(item.id)
+                },
+                item.label
+              )
+            )
+          ),
+          h(
+            "div",
+            { style: S.psMain },
+            h(
+              "div",
+              { style: S.psHead },
+              h("div", { style: S.psTitle }, loading && data !== null ? t("ps.loading") : data === null ? t("ps.title") : data.project.title),
+              h(
+                "button",
+                { type: "button", style: S.closeButton, title: t("ps.close"), "aria-label": t("ps.close"), onClick: () => projectSettingsStore.hide() },
+                "✕"
+              )
+            ),
+            actionError !== null ? h("div", { style: S.error }, t("extras.failed", { error: actionError })) : null,
+            h("div", { style: S.psBody }, body)
+          )
+        )
+      );
+      const root = dialogRoot();
+      if (root !== null && ReactDOM !== null && typeof ReactDOM.createPortal === "function") {
+        return ReactDOM.createPortal(tree, root);
+      }
+      return tree;
     }
 
     // ---------- project card ----------
@@ -7954,6 +8465,8 @@ exports.inject = inject;
             setDraft("");
             // The rows and the board's empty hint both come from the snapshot.
             invalidateBoard();
+            // A dialog host (project settings) reads its own copy: let it reload.
+            if (typeof props.onChanged === "function") props.onChanged();
           },
           (failure) => {
             setBusy(false);
@@ -8213,9 +8726,9 @@ exports.inject = inject;
       return tree;
     }
 
-    /** Shell overlay occupant: the folder dialog and the ⚙ popover, rendered once. */
+    /** Shell overlay occupant: the folder dialog, the ⚙ popover and the project settings. */
     function Overlay() {
-      return h("div", null, h(FolderDialog), h(SettingsPanel));
+      return h("div", null, h(FolderDialog), h(SettingsPanel), h(ProjectSettingsDialog));
     }
 
     // ---------- entry C: a button inside dsh-threads' own folder card ----------
@@ -8521,6 +9034,29 @@ exports.inject = inject;
       threadsWaitingBridge.open = () => openBoardTab();
       refreshWaitingRows();
 
+      // The ⋮ menu's 设置 asks for OUR dialog through this one function. The
+      // vendored menu calls it and falls back to its own dialog when it is absent
+      // (patch listed in scripts/sync-client.mjs). Set before the vendored half
+      // mounts so its first render already sees it.
+      try {
+        globalThis.__dshProjectHubSettings = (project) => {
+          const id = project !== null && typeof project === "object" && typeof project.id === "string" ? project.id : "";
+          if (id.length > 0) projectSettingsStore.show(id);
+        };
+        ctx.effect(
+          () => () => {
+            try {
+              delete globalThis.__dshProjectHubSettings;
+            } catch {
+              // an immutable global is not worth failing over
+            }
+          },
+          "dsh-claude-project-ui: project settings bridge"
+        );
+      } catch (error) {
+        warn("the project settings bridge did not mount", error);
+      }
+
       // Entry D: the thread half itself (vendor/dsh-threads). Last on purpose —
       // the board has to exist before the threads UI that fills it, and this one
       // waits for the host's verdict on who owns it.
@@ -8614,7 +9150,9 @@ exports.inject = inject;
         shouldMountThreads,
         // The bridge the vendored waiting section reads (phase 2 of 0.5.0).
         waitingRowsOf,
-        threadsWaitingBridge
+        threadsWaitingBridge,
+        PROJECT_SETTINGS_SECTIONS,
+        projectSettingsStore
       }
     };
   }

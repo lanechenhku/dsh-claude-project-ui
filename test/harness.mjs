@@ -1519,6 +1519,35 @@ check("thread status: needs_decision survives storage and reads as waiting", asy
   assert.equal(task.status, "waiting");
 });
 
+check("project route: one project's own settings data, read-only", async () => {
+  const route = routes.get("/project-hub/project");
+  assert.ok(route, "project route not registered");
+  const res = fakeResponse();
+  await route.handler(fakeRequest({ projectId: "project-1" }, {}), res);
+  assert.equal(res.status, 200);
+  const json = JSON.parse(res.text);
+  assert.equal(json.ok, true);
+  assert.equal(json.project.id, "project-1");
+  assert.ok(typeof json.project.goal === "string" && json.project.goal.length > 0);
+  assert.equal(typeof json.project.title, "string");
+  assert.equal(typeof json.project.folder, "string");
+  assert.equal(typeof json.project.icon, "string");
+  assert.equal(json.project.archived, false);
+  // The memory section reads the same knowledge base the conventions editor edits.
+  assert.ok(Array.isArray(json.conventions));
+  assert.equal(json.kb.count, json.conventions.length);
+  assert.ok(json.kb.chars >= 0);
+  // Usage is this project's own threads.
+  assert.ok(Array.isArray(json.usage.rows));
+  assert.equal(json.usage.rows.length, (await projectThreadIds()).length);
+  // The workspace record is shown, not edited here.
+  assert.equal(typeof json.workspace.id, "string");
+  assert.equal(typeof json.workspace.path, "string");
+  const missing = fakeResponse();
+  await route.handler(fakeRequest({ projectId: "project-nope" }, {}), missing);
+  assert.equal(missing.status, 404);
+});
+
 // ---- the optional second install: one click through DSH's plugin manager ----
 //
 // The host must never write the profile itself (DSH's installBundle owns that
