@@ -1543,9 +1543,17 @@ check("project route: one project's own settings data, read-only", async () => {
   // The workspace record is shown, not edited here.
   assert.equal(typeof json.workspace.id, "string");
   assert.equal(typeof json.workspace.path, "string");
+  // The settings-dialog injector only knows the folder the dialog shows.
+  const byFolder = fakeResponse();
+  await route.handler(fakeRequest({ folder: json.project.folder + "/" }, {}), byFolder);
+  assert.equal(byFolder.status, 200);
+  assert.equal(JSON.parse(byFolder.text).project.id, "project-1");
   const missing = fakeResponse();
   await route.handler(fakeRequest({ projectId: "project-nope" }, {}), missing);
   assert.equal(missing.status, 404);
+  const noFolder = fakeResponse();
+  await route.handler(fakeRequest({ folder: "/nowhere/at/all" }, {}), noFolder);
+  assert.equal(noFolder.status, 404);
 });
 
 // ---- the optional second install: one click through DSH's plugin manager ----

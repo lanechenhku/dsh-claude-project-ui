@@ -201,7 +201,7 @@ export async function runClientChecks(check, clientPath) {
   const { conventionsBlock, conventionsLine, CONVENTIONS_ANCHOR_ID } = helpers;
   const { formatTokens, formatExact, formatShare, bucketBlock, usageBlock } = helpers;
   const { projectIconId, PROJECT_ICON_IDS, PROJECT_ICON_CHOICES } = helpers;
-  const { PROJECT_SETTINGS_SECTIONS, projectSettingsStore } = helpers;
+  const { createSettingsInjector, focusSettingsNameInput } = helpers;
 
   /**
    * The owner=vendored page: the upstream package is disabled, so our inlined
@@ -603,68 +603,50 @@ export async function runClientChecks(check, clientPath) {
   });
 
 
-  check("project settings: the ⋮ menu opens OUR five-section dialog, and rename writes back", () => {
-    if (PROJECT_SETTINGS_SECTIONS.join(",") !== "general,memory,environment,usage,advanced") {
-      throw new Error("the five sections moved: " + PROJECT_SETTINGS_SECTIONS.join(","));
-    }
-    // Every section has its label in both languages.
-    for (const id of PROJECT_SETTINGS_SECTIONS) {
-      for (const lang of Object.keys(MESSAGES)) {
-        if (typeof MESSAGES[lang]["ps.section." + id] !== "string") throw new Error(lang + " is missing ps.section." + id);
-      }
-    }
-    // The vendored ⋮ menu calls this bridge; our half installs it and it opens
-    // the dialog for the project the menu was opened on.
-    const fake = makeFakeContext();
-    plugin.apply(fake.ctx);
-    const bridge = globalThis.__dshProjectHubSettings;
-    if (typeof bridge !== "function") throw new Error("the project settings bridge is not installed");
-    bridge({ id: "p-bridge", title: "Bridge" });
-    const opened = projectSettingsStore.getSnapshot();
-    if (!opened.open || opened.projectId !== "p-bridge") throw new Error("the bridge did not open our dialog");
-    // A project without an id opens nothing (no dialog with no subject).
-    projectSettingsStore.hide();
-    bridge({});
-    if (projectSettingsStore.getSnapshot().open) throw new Error("a subjectless call opened the dialog");
-    // The Rename item deep-links to 通用 → 名称和图标.
-    bridge({ id: "p-bridge", title: "Bridge" }, "name");
-    const renaming = projectSettingsStore.getSnapshot();
-    if (!renaming.open || renaming.projectId !== "p-bridge" || renaming.section !== "general" || renaming.focus !== "name") {
-      throw new Error("the Rename item did not deep-link to the name field: " + JSON.stringify(renaming));
-    }
-    projectSettingsStore.setSection("advanced");
-    if (projectSettingsStore.getSnapshot().section !== "advanced") throw new Error("sections do not switch");
-    if (projectSettingsStore.getSnapshot().focus !== null) throw new Error("switching sections must drop the name focus");
-    projectSettingsStore.setSection("nope");
-    if (projectSettingsStore.getSnapshot().section !== "general") throw new Error("an unknown section must fall back");
-    projectSettingsStore.hide();
-    if (projectSettingsStore.getSnapshot().open) throw new Error("hide did not close the dialog");
-
-    // The dialog itself: five nav items, the reused editors, and every write on
-    // its owner (title/icon/archive through dsh-threads' RPC).
-    const source = ourSource();
-    if (!source.includes('{ id: "general", label: t("ps.section.general") }')) throw new Error("the general section is missing");
-    if (!source.includes('{ id: "advanced", label: t("ps.section.advanced") }')) throw new Error("the advanced section is missing");
-    if (!source.includes("h(ConventionsSection, { t, conventions: conventionsBlock(data.conventions), onChanged: reload })")) {
-      throw new Error("the memory section does not reuse the conventions editor");
-    }
-    if (!source.includes("h(UsagePanel, { usage, t })")) throw new Error("the usage section does not reuse UsagePanel");
-    if (!source.includes("h(GoalEditor, { project, t, onSaved: reload })")) throw new Error("the goal field is missing");
-    if (!source.includes('callThreadsHost("projects.update", { id: project.id, title })')) throw new Error("rename does not write back");
-    if (!source.includes('callThreadsHost("projects.update", { id: project.id, icon })')) throw new Error("the icon does not write back");
-    if (!source.includes('callThreadsHost("projects.archive", { id: project.id })')) throw new Error("archive is not wired");
-    if (!source.includes('fetchProject(state.projectId)')) throw new Error("the dialog does not read the project route");
-    // The dialog focuses the name input only for that deep link.
-    if (!source.includes('state.focus !== "name"')) throw new Error("the name focus is not wired");
-    if (!source.includes("ref: nameInput")) throw new Error("the name input has no ref");
-    // The vendored menu patches (vendor/dsh-threads) call the bridge and carry
-    // the Rename item before Settings.
+  check("project settings: upstream stays, and our two sections are injected into it", () => {
     const full = fullSource();
-    if (!full.includes("globalThis.__dshProjectHubSettings")) throw new Error("the vendored menu patch is gone");
-    if (!full.includes('id: "rename"')) throw new Error("the Rename item is not in the menu");
-    if (!full.includes('t("menu.rename")')) throw new Error("the Rename label is not wired");
-    if (!full.includes('actions.openSettings(project, "name")')) throw new Error("Rename does not open settings with focus=name");
-    if (!full.includes("h(ProjectSettingsDialog)")) throw new Error("the overlay does not render the dialog");
+    const source = ourSource();
+    // 1. The ⋮ menu's 设置 is upstream's own again: no redirect to a second dialog.
+    if (full.includes("__dshProjectHubSettings")) throw new Error("the settings redirect patch is still inlined");
+    if (!full.includes("openSettings: (project) => setSettingsId(project.id),")) {
+      throw new Error("upstream's openSettings is not restored");
+    }
+    if (source.includes("function ProjectSettingsDialog") || source.includes("projectSettingsStore")) {
+      throw new Error("the replaced dialog is still in the bundle");
+    }
+    // 2. Rename carries the monochrome pencil icon and opens the ORIGINAL dialog.
+    if (!/id: "rename",\s*\n\s*label: t\("menu\.rename"\),\s*\n\s*icon:/.test(full)) {
+      throw new Error("the Rename item lost its icon");
+    }
+    if (!full.includes("__dshProjectHubFocusName")) throw new Error("Rename does not focus the name input");
+    if (full.includes('openSettings(project, "name")')) throw new Error("Rename still calls the removed redirect");
+    // 3. Injection: the native anchor is the folder block of the general section.
+    if (!source.includes('".dsht-settings-body .dsht-setting-path"')) throw new Error("the injector does not anchor on the folder block");
+    if (!source.includes("data-project-hub-settings-sections")) throw new Error("the injected node has no marker");
+    if (!source.includes('className: "dsht-setting-title"') || !source.includes('className: "dsht-setting-hint"')) {
+      throw new Error("the injected sections do not use the native classes");
+    }
+    if (!source.includes("h(ConventionsSection, {")) throw new Error("the conventions editor is not injected");
+    if (!source.includes("bare: true")) throw new Error("the injected conventions editor keeps its own header");
+    if (!source.includes("projectId: data.project.id,")) throw new Error("the injected editor does not know which project it writes to");
+    if (!source.includes("h(UsagePanel, { usage: usageBlock(data.usage), t })")) throw new Error("the usage panel is not injected");
+    // The host resolves the project from the folder the dialog shows.
+    if (!source.includes('JSON.stringify({ folder: String(folder ?? "") })')) throw new Error("the injector does not ask the host by folder");
+    // 4. The focus bridge really focuses and selects the native input.
+    let focused = 0;
+    let selected = 0;
+    const previous = globalThis.document;
+    globalThis.document = { querySelector: () => ({ focus: () => { focused += 1; }, select: () => { selected += 1; } }) };
+    try {
+      focusSettingsNameInput();
+    } finally {
+      if (previous === undefined) delete globalThis.document;
+      else globalThis.document = previous;
+    }
+    if (focused !== 1 || selected !== 1) throw new Error("the rename focus did not reach the name input");
+    // 5. A host without a DOM (or without a React root) must not throw.
+    const dispose = createSettingsInjector({ document: null, t: () => "" }).start();
+    dispose();
   });
 
   check("project extras: goal, folders, usage, name/icon and archive are wired", () => {

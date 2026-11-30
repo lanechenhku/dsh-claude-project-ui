@@ -96,27 +96,6 @@ export const PATCHES = [
     ].join("\n")
   ],
   [
-    "the ⋮ menu's 设置 opens the host bundle's own project settings instead of upstream's three-section dialog",
-    '\t\topenSettings: (project) => setSettingsId(project.id),',
-    [
-      '\t\topenSettings: (project, focus) => {',
-      '\t\t\t// The host bundle can offer its own Claude-shaped settings dialog; use it',
-      '\t\t\t// when present, and keep the upstream dialog as the fallback. The optional',
-      '\t\t\t// focus ("name") comes from our Rename item. (patched by dsh-claude-project-ui)',
-      '\t\t\tconst bridge = typeof globalThis !== "undefined" ? globalThis.__dshProjectHubSettings : void 0;',
-      '\t\t\tif (typeof bridge === "function") {',
-      '\t\t\ttry {',
-      '\t\t\t\tbridge(project, focus);',
-      '\t\t\t} catch {',
-      '\t\t\t\tsetSettingsId(project.id);',
-      '\t\t\t}',
-      '\t\t\treturn;',
-      '\t\t\t}',
-      '\t\t\tsetSettingsId(project.id);',
-      '\t\t},'
-    ].join("\n")
-  ],
-  [
     "the Rename item's label exists in Chinese",
     '\t"menu.settings": "设置",',
     '\t"menu.settings": "设置",\n\t"menu.rename": "重命名",'
@@ -132,16 +111,17 @@ export const PATCHES = [
     [
       '\t\t{',
       '\t\t\tid: "rename",',
-      '\t\t\tlabel: t("menu.rename")',
+      '\t\t\tlabel: t("menu.rename"),',
+      '\t\t\ticon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Svg$2, { size: 16, children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", { d: "M4 20h3.5L19 8.5a2.1 2.1 0 0 0-3-3L4.5 17zM13.5 6.5l3 3" }) })',
       '\t\t},',
       '\t\t{',
       '\t\t\tid: "settings",'
     ].join("\n")
   ],
   [
-    "Rename opens our settings dialog with the name field focused",
+    "Rename opens the original settings dialog and focuses its own name input",
     '\t\telse if (id === "settings") actions.openSettings(project);',
-    '\t\telse if (id === "rename") actions.openSettings(project, "name");\n\t\telse if (id === "settings") actions.openSettings(project);'
+    '\t\telse if (id === "rename") {\n\t\t\tactions.openSettings(project);\n\t\t\tif (typeof globalThis !== "undefined" && typeof globalThis.__dshProjectHubFocusName === "function") globalThis.__dshProjectHubFocusName();\n\t\t}\n\t\telse if (id === "settings") actions.openSettings(project);'
   ],
 ];
 

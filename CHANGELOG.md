@@ -108,9 +108,12 @@
   按项目 id 做**稳定散列**，从同一套 id 里挑一个并**排除 `folder`**，同一项目每次渲染都一样。
   一次都没碰它的存储文件（`dsh_threads.json`），与 C 走同一条 RPC。
 - **文件夹入口提到显眼处**：当前项目卡里一行「文件夹 · N 个」，点开原来的文件夹弹窗（同一套组件、同一条写入路径）。
-- **⋮ 菜单直接进 Claude 式设置**：项目名旁的三点菜单里，「设置」不再打开 dsh-threads 自己那套，而是**我们的五节面板**
-  （通用 / 记忆 / 环境 / 使用情况 / 高级）；菜单还多了一条「重命名」，点了直接聚焦名称输入框。两者都经 vendor 补丁
-  #8 / #9（`sync-client` 的 `PATCHES`，`dist` 不动）；用户自己启用上游包时会**回退**到上游对话框，不劫持别人的插件。
+- **在 dsh-threads 原装项目设置里新增两节**：⋮ 菜单的「设置」还是打开 **dsh-threads 自己的**项目设置（上游怎么设计就
+  怎么显示，我们不再替换它）；我们的「项目约定」「使用情况」作为两节**注入**到「通用 → 文件夹」块之后，用原装的
+  `dsht-setting-block` / `dsht-setting-title` / `dsht-setting-hint` 类，视觉与原装节一致。注入器是 MutationObserver
+  入口（与既有「入口 C」同一套做法），找不到锚点就什么都不插；它按对话框里显示的文件夹向
+  `POST /project-hub/project` 取数。菜单新增的「重命名」也一样：**打开原装面板**，再把光标放进它自己的名称输入框
+  （`globalThis.__dshProjectHubFocusName`）。vendor 补丁只剩 #8（重命名项，带内联单色铅笔），`dist` 不动。
 - 宿主侧新增 `POST /project-hub/refresh`（header 门禁，只重建提示文本）；board 快照新增 `usage` / `goal` / `icon` /
   `archived`；`ProjectRegistry` 读 `icon`。会话查询服务用运行时 `ctx.inject(["sessionQuery"], …)` 申请，不进 `inject`
   列表——没有它的宿主照样能加载本插件。
@@ -139,7 +142,11 @@
   没有 sessionQuery 的宿主不写缓存也不轮询、不崩；观察挂起时快照仍 <2s 返回且 `pending` 正确；
   读不到投影的线程记 `null` 而不是永远轮询；占比分母 = 本项目所有讨论串之和（主对话不在列表里）。
   `test/client-checks.mjs` 4 项：万/亿与精确值、`usageBlock` 形状（缺数字给 `—`、junk 行丢弃）、
-  五个入口接线 + 归档二次确认、图标（单色 id 集、手动优先、散列稳定且排除 folder、源码里没有 emoji）。
+  图标（单色 id 集、手动优先、散列稳定且排除 folder、源码里没有 emoji）、项目卡入口（目标/文件夹/用量/改名/归档）。
+- 设置注入的新检查：`test/client-checks.mjs` 1 项——`⋮` 的「设置」回到上游原装（源码里不再有替换用的 bridge）、
+  重命名项带图标且只调原装 `openSettings` + focus 桥、注入锚点是「通用 → 文件夹」块且用原装
+  `dsht-setting-block/title/hint` 类、复用约定编辑器与用量面板、focus 桥真的 focus+select、没有 DOM 时不抛。
+  `test/harness.mjs` 1 项：新增的 `POST /project-hub/project`（按 id 与按文件夹两种查法、未知 404）。
 - **隔离环境实测**（`/tmp` 拷贝 profile，未碰真实 profile）：① 只装我们的 tgz → `owner=vendored`、
   `mounted=true`，看板读出真实存储里的 28 个项目 / 21 个工作区 / 8 个有讨论串，浏览器里侧栏渲染出
   8 个项目行、8 个工作区行，`@kyf-eng/dsh-threads/*` 样式标记各 1 份，0 个控制台错误；

@@ -789,8 +789,16 @@ export async function apply(ctx, config) {
             const raw = await readBody(req);
             const body = JSON.parse(raw.length > 0 ? raw : "{}");
             const projectId = typeof body.projectId === "string" ? body.projectId.trim() : "";
+            // The settings-dialog injector only knows the folder it renders, so a
+            // folder path is accepted as the lookup key (folders are unique).
+            const folder = typeof body.folder === "string" ? body.folder.trim().replace(/\/+$/, "") : "";
             const projects = await registry.projects();
-            const project = projects.find((candidate) => candidate.id === projectId);
+            const project =
+              projectId.length > 0
+                ? projects.find((candidate) => candidate.id === projectId)
+                : folder.length > 0
+                  ? projects.find((candidate) => String(candidate.folder ?? "").trim().replace(/\/+$/, "") === folder)
+                  : undefined;
             if (project === undefined) return reply(404, { ok: false, error: "没有这个项目" });
             const threads = await registry.threadsOf(project.id);
             const kb = await loadKb(store, project.id);
