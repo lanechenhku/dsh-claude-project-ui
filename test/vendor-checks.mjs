@@ -34,14 +34,17 @@ function equal(actual, expected, what) {
 // A mismatch means somebody edited a vendored file — update VENDORED.md instead.
 //
 // One file is the exception, and it is checked by the next block: dist/client.js
-// ships with the two sidebar "Projects" CSS fixes from
-// sidebar-projects-flow-patch/ (upstream caps the section at 42% and gives the
+// ships with the three sidebar "Projects" fixes (two CSS rules from
+// sidebar-projects-flow-patch/ — upstream caps the section at 42% and gives the
 // list its own scroller; DSH's sidebar wheel handoff never scrolls that list, so
-// the rows below the cap were unreachable for anybody using our bundled copy).
+// the rows below the cap were unreachable for anybody using our bundled copy —
+// plus the section's placement, which DSH 0.2.2-rc.3 broke by turning the sidebar
+// scroll area into a CSS grid).
 // A plain byte-exact pin would therefore fail forever, and dropping the pin would
 // let the file drift silently. So we pin BOTH hashes — the release artifact we
-// cut from and the patched bytes we ship — and assert the patch itself: the two
-// `[sidebar-flow]` markers are present and both defect styles are gone. Every
+// cut from and the patched bytes we ship — and assert the patch itself: the three
+// `[sidebar-flow]` markers are present, both defect styles are gone, and the
+// section is no longer appended as a bare sibling of the panel <nav>. Every
 // other vendored file stays byte-exact; the fix is replayed by hand when the
 // vendored copy is re-synced (vendor/dsh-threads/VENDORED.md, "重新同步").
 const PINNED = {
@@ -56,7 +59,7 @@ const PINNED = {
 // both lets the check tell "re-synced from upstream and forgot to replay the
 // fix" (the original hash) from "edited beyond the recorded patch" (neither).
 const UPSTREAM_CLIENT_SHA256 = "86a9b93b1122ef125d388d8a66e98acdea6d1fcc7d0c244a50392c3a290c2d95";
-const PATCHED_CLIENT_SHA256 = "55c80be2db5eeed68487815f7f64af0bfb248b49cef3eebbeeb90fffff011261";
+const PATCHED_CLIENT_SHA256 = "c36adfbf87df7f62b19b37f670c82fbc4caffc9e4bda9f488ca27a89a7e54083";
 const SIDEBAR_FLOW_MARKER = "/* [sidebar-flow] */";
 // Verbatim expectations: the hash proves "it is our file", these prove "the edits
 // are the ones we documented", so a future re-sync cannot swap in some other
@@ -72,27 +75,48 @@ const CSS_DEFECTS_GONE = [
 // The mobile drawer rule is deliberately NOT part of the fix: inside
 // @media (pointer:coarse) and (max-height:520px) the 120px cap is the layout.
 const MOBILE_DRAWER_RULE = ".dsht-side{flex:0 1 auto;min-height:76px;max-height:120px;overflow:hidden}";
+// The third fix, and the one DSH 0.2.2-rc.3 forced: the sidebar scroll area is a
+// CSS grid (`grid-template-columns: 4px minmax(0, 1fr) <padding>`). A bare
+// sibling of the panel <nav> is auto-placed into the 4px leading track, so the
+// container collapses to ~11px, its rows wrap vertically and paint over the nav.
+// The section is seated in the workspace region instead — below the panel nav,
+// above the workspace list — exactly like the patched copy the user runs.
+const SECTION_PLACEMENT_OK = [
+  "const region = current.nav.parentElement && current.nav.parentElement.querySelector('[class*=\"regionArea\"]');",
+  "if (region) region.prepend(element); else current.nav.after(element); " + SIDEBAR_FLOW_MARKER
+];
+// The bare statement alone on its line is the defect; the guarded fallback above
+// still contains `nav.after(element)`, so the check pins the line, not the call.
+const SECTION_PLACEMENT_DEFECT = "\n\t\tcurrent.nav.after(element);";
 
 check("vendor: every vendored file is the release artifact we recorded", () => {
   for (const [path, hash] of Object.entries(PINNED)) equal(sha256(read(path)), hash, path);
 });
 
-check("vendor: dist/client.js is upstream's artifact plus the two sidebar-flow CSS fixes", () => {
+check("vendor: dist/client.js is upstream's artifact plus the three sidebar-flow fixes", () => {
   const client = read("vendor/dsh-threads/dist/client.js");
   // The specific case is checked first so the failure says what to do: a plain
   // "expected A, got B" would leave the next person to guess that a re-sync
   // dropped the fix.
   const actual = sha256(client);
   if (actual === UPSTREAM_CLIENT_SHA256) {
-    throw new Error("dist/client.js is the unpatched upstream artifact again — replay the two sidebar-flow CSS fixes (sidebar-projects-flow-patch/patch.py) and update PATCHED_CLIENT_SHA256");
+    throw new Error("dist/client.js is the unpatched upstream artifact again — replay the three sidebar-flow fixes (two CSS rules from sidebar-projects-flow-patch/patch.py plus the region placement) and update PATCHED_CLIENT_SHA256");
   }
   equal(actual, PATCHED_CLIENT_SHA256, "vendor/dsh-threads/dist/client.js");
-  equal(client.split(SIDEBAR_FLOW_MARKER).length - 1, 2, "sidebar-flow marker count");
+  // Two markers on the CSS rules, one on the placement: a re-sync that drops
+  // either kind fails here instead of shipping a collapsed section.
+  equal(client.split(SIDEBAR_FLOW_MARKER).length - 1, 3, "sidebar-flow marker count");
   for (const wanted of CSS_FIXED) {
     if (!client.includes(wanted)) throw new Error("the sidebar-flow CSS fix is missing: " + wanted);
   }
   for (const gone of CSS_DEFECTS_GONE) {
     if (client.includes(gone)) throw new Error("the upstream sidebar defect is back: " + gone);
+  }
+  for (const wanted of SECTION_PLACEMENT_OK) {
+    if (!client.includes(wanted)) throw new Error("the sidebar section is not seated in the workspace region: " + wanted);
+  }
+  if (client.includes(SECTION_PLACEMENT_DEFECT)) {
+    throw new Error("the section is appended as a bare sibling of the panel <nav> again — DSH's sidebar grid puts it in the 4px leading track (collapsed, rows wrap over the nav)");
   }
   if (!client.includes(MOBILE_DRAWER_RULE)) throw new Error("the mobile drawer rule changed; it must stay exactly as upstream wrote it");
 });

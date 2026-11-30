@@ -127,7 +127,19 @@ async function loadClient(clientPath) {
     useSyncExternalStore: (subscribe, getSnapshot) => getSnapshot(),
     Fragment: "Fragment"
   };
-  return captured.spec.factory((name) => (name === "react" ? react : undefined));
+  // The vendored threads half is inlined into this bundle and requires the same
+  // modules the real loader hands it (react/jsx-runtime, react-dom, the primitives
+  // package). Without them its factory body throws before registering anything,
+  // which is exactly what a stubbed require would hide.
+  const jsx = (type, props) => ({ type, props });
+  const primitives = new Proxy({}, { get: () => () => null });
+  const modules = {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-dom": { createPortal: (node) => node },
+    "@deepseek-ai/dsh-client-ui-primitives": primitives
+  };
+  return captured.spec.factory((name) => modules[name]);
 }
 
 function makeFakeContext() {
@@ -190,6 +202,143 @@ export async function runClientChecks(check, clientPath) {
   const { formatTokens, formatExact, formatShare, bucketBlock, usageBlock } = helpers;
   const { projectIconId, PROJECT_ICON_IDS, PROJECT_ICON_CHOICES } = helpers;
   const { PROJECT_SETTINGS_SECTIONS, projectSettingsStore } = helpers;
+
+  /**
+   * The owner=vendored page: the upstream package is disabled, so our inlined
+   * copy is the only thread half. Nobody exercised this path before 0.5.1
+   * shipped — with the real package enabled the vendored half never runs, so
+   * "the copy only works while the thing it replaces is installed" stayed
+   * invisible. Two things live only here: the dictionary (raw keys read as
+   * mojibake) and the data path (no rows read as "the board does not load").
+   * Both are asserted below. This check runs first because mounting is one-shot
+   * per page load (vendoredThreadsMounted in the bundle).
+   */
+  check("vendored: upstream disabled still mounts the thread half with locale and data", async () => {
+    const { THREADS_OWNER_ROUTE } = plugin.__test;
+    // The gate itself, both ways: an explicit vendored mounts, everything else yields.
+    if (!helpers.shouldMountThreads("vendored")) throw new Error("owner=vendored must mount");
+    for (const owner of ["upstream", "unknown", null, undefined, ""]) {
+      if (helpers.shouldMountThreads(owner)) throw new Error("only an explicit vendored may mount, got " + String(owner));
+    }
+    const fake = makeFakeContext();
+    // Cordis exposes every injected service as a ctx property (that is how the
+    // vendored half reads them: ctx.locale, ctx.slots, ctx.uiSession …), while our
+    // own half goes through ctx.get(). Both have to be there, exactly as in the
+    // real client.
+    const status = { subscribe: () => () => {}, getSnapshot: () => new Map() };
+    /** Every service the vendored half reads, on top of the ones our own half needs. */
+    const attachServices = (target) =>
+      Object.assign(target.ctx, {
+        slots: target.slots,
+        locale: target.locale,
+        resources: { register: () => () => {} },
+        sessions: { list: { getSnapshot: () => ({ byId: {} }) }, retain: () => ({ release: () => {} }) },
+        sidebarRightTabs: { register: (spec) => spec },
+        sidebarRight: { openTab: () => {}, openResource: () => {} },
+        layout: { selectPanel: () => {}, toggleSidebar: () => {} },
+        uiWorkspace: { openSession: () => {}, pickDirectory: async () => null },
+        workspaces: { pinSession: () => {}, unpinSession: () => {} },
+        uiSession: { sessionStatus: status, registerPendingInteraction: () => () => {} },
+        uiConversation: { events: { register: (spec) => () => spec } }
+      });
+    // The bundle reports a failed mount through console.warn; keep those lines so
+    // a broken copy fails here with the reason instead of a bare "not mounted".
+    const warnings = [];
+    const realWarn = console.warn;
+    console.warn = (...args) => { warnings.push(args.map((arg) => String(arg)).join(" ")); };
+    attachServices(fake);
+    const rpc = [];
+    const elements = [];
+    const realFetch = globalThis.fetch;
+    const realDocument = globalThis.document;
+    const replies = {
+      ping: { ok: true },
+      "sessions.kinds": { threads: ["thread-1"], mains: [{ id: "main-1" }] },
+      "threads.resolved": [],
+      "notifications.describe": [],
+      "projects.list": { projects: [{ id: "p1", title: "P", icon: "folder", mainSessionId: "main-1", threads: [], lastActivity: "2026-12-01T00:00:00.000Z", pinned: false, archived: false }] }
+    };
+    globalThis.fetch = async (url, init) => {
+      const body = init !== undefined && typeof init.body === "string" ? JSON.parse(init.body) : null;
+      const method = body === null ? null : body.method;
+      rpc.push({ url: String(url), method });
+      const payload = String(url) === THREADS_OWNER_ROUTE
+        ? { ok: true, threads: { owner: "vendored" }, vendored: { mounted: true } }
+        : { ok: true, result: replies[method] === undefined ? {} : replies[method] };
+      return { ok: true, status: 200, json: async () => payload };
+    };
+    // The vendored half writes its generated sidebar rule into document.head; a
+    // style element that actually receives the host's answer is this check's
+    // proof that the snapshot was read, not just requested.
+    // A style element is created once and reused afterwards, like a real document:
+    // writeSidebarCss() looks the tag up again on every publish, so a stub that
+    // always answers null would count two sheets where the page has one.
+    let sidebarSheet = null;
+    globalThis.document = {
+      head: { appendChild: () => {} },
+      querySelectorAll: () => [],
+      querySelector: (selector) => (String(selector).includes("data-plugin-css") ? sidebarSheet : null),
+      createElement: () => {
+        const element = { dataset: {}, textContent: "" };
+        elements.push(element);
+        if (sidebarSheet === null) sidebarSheet = element;
+        return element;
+      }
+    };
+    // A second apply — a hot reload, a reconnected page, a duplicate registration —
+    // must not stack another section, which is exactly what "两套列表" looks like.
+    // It runs while the owner stub is still installed, or the second attempt would
+    // simply fail to ask and prove nothing.
+    const again = makeFakeContext();
+    attachServices(again);
+    try {
+      plugin.apply(fake.ctx);
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      plugin.apply(again.ctx);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    } finally {
+      console.warn = realWarn;
+      globalThis.fetch = realFetch;
+      if (realDocument === undefined) delete globalThis.document;
+      else globalThis.document = realDocument;
+    }
+    // 1. The dictionary reached the locale service, in both languages: this is
+    //    what the user reads as 乱码 when it does not happen (raw i18n keys).
+    const dictionary = fake.dictionaries.find((entry) => entry.namespace === "dshThreads");
+    if (dictionary === undefined) throw new Error("the vendored half never registered its dictionary — the sidebar would show raw keys" + (warnings.length === 0 ? "" : " (mount said: " + warnings.join("; ") + ")"));
+    const zh = dictionary.messages.zh;
+    const en = dictionary.messages.en;
+    if (zh === undefined || en === undefined) throw new Error("the vendored dictionary is not bilingual");
+    if (Object.keys(zh).length < 150) throw new Error("a short dictionary reached the locale service: " + Object.keys(zh).length);
+    if (zh.panel !== "项目" || en.panel !== "Projects") throw new Error("the projects panel label is not translated: " + zh.panel + " / " + en.panel);
+    if (zh["side.title"] !== "项目" || en["side.title"] !== "Projects") throw new Error("the sidebar section title is not translated: " + zh["side.title"]);
+    // 2. The half registered its own surfaces: the panel page, the sidebar entry
+    //    and the sidebar section. Without these the user sees no projects at all.
+    const specs = fake.registered.map((entry) => entry.spec);
+    if (!specs.some((spec) => spec.name === "main" && spec.key === "dsh-threads-projects")) throw new Error("the vendored projects panel never registered");
+    if (!specs.some((spec) => spec.name === "sidebar.panellist" && spec.id === "dsh-threads-projects")) throw new Error("the vendored sidebar entry never registered");
+    if (!specs.some((spec) => spec.name === "shell.overlay" && spec.id === "dsh-threads-sidebar-projects")) throw new Error("the vendored sidebar section never registered");
+    // 3. It asked the host for its data, through the plugin's own RPC.
+    if (!rpc.some((call) => call.url === THREADS_OWNER_ROUTE)) throw new Error("the vendored half never asked who owns the thread half");
+    const methods = rpc.filter((call) => call.url === "api/dsh-threads").map((call) => call.method);
+    if (!methods.includes("sessions.kinds")) throw new Error("the vendored half never read the host snapshot: " + JSON.stringify(methods));
+    // 4. The answer was consumed, AND it is the thing that keeps a single list on
+    //    screen: the generated stylesheet hides the native row of a project
+    //    session. Without it the native workspace list stays visible next to the
+    //    projects section — the "two lists stacked" the user reported.
+    if (elements.length !== 1) throw new Error("expected exactly one generated sidebar stylesheet, got " + elements.length);
+    const sheet = String(elements[0].textContent);
+    if (!sheet.includes("session:thread-1")) throw new Error("the host snapshot was requested but never applied to the sidebar: " + JSON.stringify(sheet));
+    if (!sheet.includes("display:none!important")) throw new Error("the generated rule does not hide the native row: " + JSON.stringify(sheet));
+    // 5. One list, not two: the section mounts once per page load
+    //    (vendoredThreadsMounted).
+    if (again.dictionaries.some((entry) => entry.namespace === "dshThreads")) {
+      throw new Error("a second apply registered the thread dictionary again — two project sections would render");
+    }
+    if (again.registered.some((entry) => entry.spec !== undefined && entry.spec.id === "dsh-threads-sidebar-projects")) {
+      throw new Error("a second apply registered the sidebar section again — two lists would render");
+    }
+  });
 
   /**
    * src/client.js without the vendored upstream block.

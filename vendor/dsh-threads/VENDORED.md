@@ -1,8 +1,8 @@
 # 内嵌来源（vendored @kyf-eng/dsh-threads）
 
 本目录是 **@kyf-eng/dsh-threads** 的副本，由 dsh-claude-project-ui 自带，用户不再需要
-单独安装上游包。除 `dist/client.js` 里的两条 CSS（见下文「侧栏项目区块」）之外，其余文件
-都与上游发布物**逐字节相同**（byte-exact）。
+单独安装上游包。除 `dist/client.js` 里的两条 CSS 和一处「项目」区块落位（见下文「侧栏项目
+区块」）之外，其余文件都与上游发布物**逐字节相同**（byte-exact）。
 
 ## 来源
 
@@ -17,14 +17,14 @@
 
 上游仓库把 `dist/` 提交进版本库（`dist/ is committed on purpose: GitHub installs run through
 pnpm 11, which blocks prepare scripts`），所以 tag 里的 `dist/` 就是发布物本身。除
-`dist/client.js` 的两条 CSS 之外，本目录的文件与 tag `v0.2.0-baseline` 及 npm tarball
-**逐字节相同**，已核对：
+`dist/client.js` 的两条 CSS 与一处区块落位之外，本目录的文件与 tag `v0.2.0-baseline` 及 npm
+tarball **逐字节相同**，已核对：
 
 | sha256 | 文件 | 说明 |
 |---|---|---|
 | `738f2bd854953e50b514d051059afe0b9285adf2363c7c4816033e1530fd794e` | `dist/index.js` | 上游原样 |
 | `86a9b93b1122ef125d388d8a66e98acdea6d1fcc7d0c244a50392c3a290c2d95` | `dist/client.js` | **上游原始**（tag `v0.2.0-baseline` / npm `0.2.0`） |
-| `55c80be2db5eeed68487815f7f64af0bfb248b49cef3eebbeeb90fffff011261` | `dist/client.js` | **本地修补后**（本目录当前的这份） |
+| `c36adfbf87df7f62b19b37f670c82fbc4caffc9e4bda9f488ca27a89a7e54083` | `dist/client.js` | **本地修补后**（本目录当前的这份） |
 | `ce014f0a126461a9dc58aaf416780a9a389af90b6836ce5498323897da33edcf` | `locale/zh.json` | 上游原样 |
 | `b5dbed44361c7ca390188ac7e5dc87d8dbd84f4c3622a7e160f15733371ff622` | `locale/en.json` | 上游原样 |
 | `4c80378da369def693d81b7da4ec7787624ec84099a106733ac5a2fa109db5c0` | `LICENSE` | 上游原样 |
@@ -33,9 +33,9 @@ pnpm 11, which blocks prepare scripts`），所以 tag 里的 `dist/` 就是发�
 `test/vendor-checks.mjs` 钉住，并附带「两条 `[sidebar-flow]` 标记在、两条缺陷样式不在」的断言。
 
 `test/vendor-checks.mjs` 每次 `npm test` 都会重新核对 `LICENSE`、`dist/index.js` 与
-`locale/*.json` 的 sha256，`dist/client.js` 的「上游原始 / 本地修补后」两个哈希与两条
-`[sidebar-flow]` 标记，以及 `src/client.js` 内联段与 `dist/client.js` 的一致，防止两手代码
-悄悄漂移。
+`locale/*.json` 的 sha256，`dist/client.js` 的「上游原始 / 本地修补后」两个哈希与三条
+`[sidebar-flow]` 标记（两条 CSS + 一处落位），以及 `src/client.js` 内联段与
+`dist/client.js` 的一致，防止两手代码悄悄漂移。
 
 ## 本目录里的文件
 
@@ -83,7 +83,7 @@ pnpm 11, which blocks prepare scripts`），所以 tag 里的 `dist/` 就是发�
 这些改动不改变上游的行为语义：只是把「等待您处理」这块从「几乎恒为 0」接成「真的在等你的
 东西」，并让空态说明它到底收了什么。
 
-### 侧栏「项目」区块：两条 CSS（`dist/client.js`，本目录内唯一改过的文件）
+### 侧栏「项目」区块：两条 CSS + 一处落位（`dist/client.js`，本目录内唯一改过的文件）
 
 `sidebar-projects-flow-patch/patch.py`（本机补丁，不在本包里）里的两条字符串替换，原样套在
 `dist/client.js` 的样式表上，两条都带 `/* [sidebar-flow] */` 标记：
@@ -104,9 +104,33 @@ DSH 侧栏的滚轮交接只接管「视口 + 工作区列表」（`sidebar/src/
 `.dsht-side{...;max-height:120px}` 是抽屉布局，保持原样；`test/vendor-checks.mjs` 有断言
 钉住它，防止有人连它一起改。
 
+### 侧栏「项目」区块：落位（第三条 `[sidebar-flow]`）
+
+**DSH 0.2.2-rc.3 把侧栏滚动区改成了一个 CSS 网格**：`grid-template-columns: 4px minmax(0, 1fr)
+calc(var(--dsh-sidebar-inline-padding) - 2px)`，真正的子元素各自占位（面板列表在
+`grid-area: 2/2`，「工作区」区在 `grid-area: 4/2`）。上游 0.2.0 用 `nav.after(element)` 把
+「项目」区块插成面板 `<nav>` 的**裸兄弟节点** —— 在网格里它没有 `grid-area`，会被自动放进
+**4px 那条前置轨道**，容器宽度塌到 ~11px，行内文字逐字竖排、溢出后直接盖在面板导航和会话
+列表上。用户 2026-12-01 看到的「侧栏乱码」就是它（不是文案问题，是落位失败）。
+
+所以内联副本里把这一句改成（带 `[sidebar-flow]` 标记）：
+
+```js
+const region = current.nav.parentElement && current.nav.parentElement.querySelector('[class*="regionArea"]');
+if (region) region.prepend(element); else current.nav.after(element); /* [sidebar-flow] */
+```
+
+有「工作区」区（`[class*="regionArea"]`）就把区块**塞进它的最前面**：渲染在面板导航之下、
+工作区列表之上，正好是「项目」该在的位置；没有（更老的 DSH）才回退到原来的 `nav.after()`。
+这一段与用户机器上已打补丁的上游副本（`~/.dsh/profiles/desktop/node_modules/@kyf-eng/dsh-threads`）
+逐字一致 —— **只有「用户装了上游」那条路验证过它，我们的内嵌副本之前漏了这一条**，停用上游后
+立刻暴露。
+
+
 **校验**：`test/vendor-checks.mjs` 同时钉住 `dist/client.js` 的**上游原始哈希**与**修补后
-哈希**，并断言两条 `[sidebar-flow]` 标记都在、`max-height:42%` 与 `.dsht-side-list` 里的
-`overflow-y:auto` 都已消失。只改文件不改断言、或只改断言不改文件，都会红。
+哈希**，并断言三条 `[sidebar-flow]` 标记都在、`max-height:42%` 与 `.dsht-side-list` 里的
+`overflow-y:auto` 都已消失、区块落位的那两行在而「裸 `nav.after()`」那一行不在。只改文件
+不改断言、或只改断言不改文件，都会红。
 
 **怎么判断上游已经自己修了、该撤掉这个补丁**：
 
@@ -131,7 +155,10 @@ cp dist/index.js dist/client.js locale/*.json LICENSE README.md README.en.md CHA
 见 package.json 的 scripts 与 README「开发者」一节），然后跑 `npm test`——内联段与
 `vendor/dsh-threads/dist/client.js` 不一致时测试会直接失败。
 
-**别漏了重放两条 CSS**：`cp` 会覆盖掉上面「侧栏项目区块」那节的两条修补，必须重新套一遍
-（`sidebar-projects-flow-patch/patch.py` 的 `OLD_SIDE→NEW_SIDE` / `OLD_LIST→NEW_LIST`），
-并同步更新 `test/vendor-checks.mjs` 里 `dist/client.js` 的两个哈希、`VENDORED.md` 的哈希表
-与 `THIRD_PARTY_NOTICES.md` 的改动清单。若上游已自行修复，按上一节第 3 步撤掉补丁。
+**别漏了重放三条修补**：`cp` 会覆盖掉上面「侧栏项目区块」那节的两条 CSS 与一处落位，必须
+重新套一遍（`sidebar-projects-flow-patch/patch.py` 的 `OLD_SIDE→NEW_SIDE` /
+`OLD_LIST→NEW_LIST`，以及把 `current.nav.after(element);` 换成
+`region.prepend(element)/nav.after(element)` 那段），并同步更新 `test/vendor-checks.mjs` 里
+`dist/client.js` 的两个哈希、`VENDORED.md` 的哈希表与 `THIRD_PARTY_NOTICES.md` 的改动清单。
+若上游已自行修复（`.dsht-side` 不再限高 42%、区块已经不再裸插在 `<nav>` 后面），按上一节第 3 步
+撤掉对应补丁。

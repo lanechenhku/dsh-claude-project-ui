@@ -3060,7 +3060,14 @@ function SidebarProjectsHost(props) {
 		}
 		const element = document.createElement("div");
 		element.className = "dsht-side";
-		current.nav.after(element);
+		/* DSH 0.2.2-rc.3: the sidebar scroll area is a CSS grid
+		   (`grid-template-columns: 4px minmax(0, 1fr) <padding>`). A bare sibling of <nav> is
+		   auto-placed into the 4px leading track and collapses to ~11px wide, so the project
+		   rows wrap vertically and paint over the panel nav. Seat the section inside the
+		   workspace region instead: it renders below the panel nav, above the workspace list.
+		   [sidebar-flow] */
+		const region = current.nav.parentElement && current.nav.parentElement.querySelector('[class*="regionArea"]');
+		if (region) region.prepend(element); else current.nav.after(element); /* [sidebar-flow] */
 		setContainer(element);
 		return () => {
 			element.remove();

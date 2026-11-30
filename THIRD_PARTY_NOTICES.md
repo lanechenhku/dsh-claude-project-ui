@@ -28,12 +28,12 @@ Copyright (c) 2026 fky — MIT
 | 作者 / 版权 | **fky（Kyf-eng）**——MIT 版权行 `Copyright (c) 2026 fky`；npm 维护者 `kyf-eng <ffyh5857@gmail.com>`；GitHub owner `Kyf-eng`（显示名 `WilliamsF`） |
 | 许可 | **MIT**（§2）。原文逐字节副本：[`vendor/dsh-threads/LICENSE`](vendor/dsh-threads/LICENSE)（1060 字节，sha256 `4c80378da369def693d81b7da4ec7787624ec84099a106733ac5a2fa109db5c0`） |
 | 内嵌的文件 | `vendor/dsh-threads/dist/index.js`（宿主半边）、`dist/client.js`（浏览器半边）、`locale/*.json`、`cordis.patch.yml`、`package.json`、`README.md` / `README.en.md` / `CHANGELOG.md` / `icon.svg`（来源记录与许可要求） |
-| 逐字节核对 | 除 `dist/client.js` 的两条 CSS 外，每个文件在 `test/vendor-checks.mjs` 里用 sha256 钉住；`dist/client.js` 钉「上游原始 + 修补后」两个哈希，并断言两条 `[sidebar-flow]` 标记在、两条缺陷样式不在，`npm test` 每次都会核对 |
+| 逐字节核对 | 除 `dist/client.js` 的两条 CSS 与一处区块落位外，每个文件在 `test/vendor-checks.mjs` 里用 sha256 钉住；`dist/client.js` 钉「上游原始 + 修补后」两个哈希，并断言三条 `[sidebar-flow]` 标记在、两条缺陷样式与「裸 `nav.after()`」都不在，`npm test` 每次都会核对 |
 
 ### 我们怎样使用它
 
 - **宿主半边**：`src/threads-vendor.js` 动态 `import` `vendor/dsh-threads/dist/index.js`，再用 `ctx.plugin()` 挂到本插件的作用域里。它写自己的 `dsh_threads` 存储域，与用户自己安装上游时**同一个文件、同一套格式**（`~/.dsh/storages/dsh_threads.json`），两种装法之间切换不丢数据。
-- **浏览器半边**：`dist/client.js`（上游原文 + 两条侧栏 CSS，见下）的 factory 函数体被内联进本包唯一的 `exports["./client"]`（`src/client.js`），由 `npm run sync-client` 生成、由 `test/vendor-checks.mjs` 核对（内联段必须等于 `dist/client.js` 加上 `scripts/sync-client.mjs` 的补丁）。
+- **浏览器半边**：`dist/client.js`（上游原文 + 两条侧栏 CSS + 一处区块落位，见下）的 factory 函数体被内联进本包唯一的 `exports["./client"]`（`src/client.js`），由 `npm run sync-client` 生成、由 `test/vendor-checks.mjs` 核对（内联段必须等于 `dist/client.js` 加上 `scripts/sync-client.mjs` 的补丁）。
 - **让路**：用户自己装了并**启用**了上游包时，上面两处都不挂载（`src/threads-vendor.js` 的 `vendorDecision()`）——同一个存储域不允许两个注册者，同一套槽位也不允许两份 UI。
 
 ### 我们对上游代码的修改点
@@ -58,15 +58,17 @@ Copyright (c) 2026 fky — MIT
 | 8 | 项目 ⋮ 菜单的「设置」改为优先调用 `globalThis.__dshProjectHubSettings`（本包注册的五节项目设置对话框），没有 bridge 时回退上游对话框 | 用户要看到 Claude 式五节设置，而不是上游那三节；槽位到不了 dsh-threads 自己的 ⋮ 菜单，所以只能改这一处行为 |
 | 9 | 新增 ⋮ 菜单的「重命名 / Rename」项（中英文案 + 菜单项 + act 分支） | 用户截图里菜单第一条是重命名；点它打开同一个设置对话框并聚焦名称输入框（`openSettings(project, "name")`） |
 
-#### 内嵌文件上的逐字节修改（2 条，`dist/client.js`）
+#### 内嵌文件上的逐字节修改（3 条，`dist/client.js`）
 
-这是**唯一**改到上游字节的地方，直接落在 `vendor/dsh-threads/dist/client.js` 的样式表里，两条都带
-`/* [sidebar-flow] */` 标记，来源是本机补丁 `sidebar-projects-flow-patch/`：
+这是**唯一**改到上游字节的地方：两条 CSS 直接落在 `vendor/dsh-threads/dist/client.js` 的样式表里
+（来源是本机补丁 `sidebar-projects-flow-patch/`），一条是「项目」区块的挂载点。三条都带
+`/* [sidebar-flow] */` 标记：
 
 | 位置 | 改了什么 | 为什么 |
 |---|---|---|
 | `.dsht-side` | 去掉 `max-height:42%` | 上游把侧栏「项目」区块整体限高 42%，项目一多下半截就看不到 |
 | `.dsht-side-list` | `overflow-y:auto` → `overflow:visible` | 内层滚动条吃不到滚轮——DSH 的侧栏滚轮交接不会转给它，列表自滚等于下半截不可达；配合上一条让「项目」行随侧栏视口整列滚动 |
+| `SidebarProjectsHost` | `nav.after(element)` → 塞进「工作区」区（`[class*="regionArea"]`）的最前面，取不到才回退 | DSH 0.2.2-rc.3 把侧栏滚动区改成 CSS 网格：面板 `<nav>` 的裸兄弟节点会被自动放进 4px 前置轨道，区块塌到 ~11px、文字逐字竖排盖在导航和会话列表上（用户看到的「侧栏乱码」） |
 
 移动端抽屉 `@media (pointer:coarse) and (max-height:520px)` 里的 `max-height:120px` 保持原样。
 该文件的上游原始 / 修补后 sha256 与「重新同步时必须重放、上游自修后怎么撤」见
