@@ -108,6 +108,9 @@
   按项目 id 做**稳定散列**，从同一套 id 里挑一个并**排除 `folder`**，同一项目每次渲染都一样。
   一次都没碰它的存储文件（`dsh_threads.json`），与 C 走同一条 RPC。
 - **文件夹入口提到显眼处**：当前项目卡里一行「文件夹 · N 个」，点开原来的文件夹弹窗（同一套组件、同一条写入路径）。
+- **⋮ 菜单直接进 Claude 式设置**：项目名旁的三点菜单里，「设置」不再打开 dsh-threads 自己那套，而是**我们的五节面板**
+  （通用 / 记忆 / 环境 / 使用情况 / 高级）；菜单还多了一条「重命名」，点了直接聚焦名称输入框。两者都经 vendor 补丁
+  #8 / #9（`sync-client` 的 `PATCHES`，`dist` 不动）；用户自己启用上游包时会**回退**到上游对话框，不劫持别人的插件。
 - 宿主侧新增 `POST /project-hub/refresh`（header 门禁，只重建提示文本）；board 快照新增 `usage` / `goal` / `icon` /
   `archived`；`ProjectRegistry` 读 `icon`。会话查询服务用运行时 `ctx.inject(["sessionQuery"], …)` 申请，不进 `inject`
   列表——没有它的宿主照样能加载本插件。

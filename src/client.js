@@ -1389,6 +1389,7 @@ const zh = {
 	"menu.unpin": "取消置顶",
 	"menu.notify": "通知",
 	"menu.settings": "设置",
+	"menu.rename": "重命名",
 	"menu.archive": "归档",
 	"menu.unarchive": "取消归档",
 	"menu.delete": "删除",
@@ -1547,6 +1548,7 @@ const en = {
 	"menu.unpin": "Unpin",
 	"menu.notify": "Notifications",
 	"menu.settings": "Settings",
+	"menu.rename": "Rename",
 	"menu.archive": "Archive",
 	"menu.unarchive": "Unarchive",
 	"menu.delete": "Delete",
@@ -2538,14 +2540,14 @@ function useProjectActions({ projects, t, pinSession, afterArchive }) {
 			id: project.id,
 			notify
 		})),
-		openSettings: (project) => {
+		openSettings: (project, focus) => {
 			// The host bundle can offer its own Claude-shaped settings dialog; use it
-			// when present, and keep the upstream dialog as the fallback. (patched by
-			// dsh-claude-project-ui)
+			// when present, and keep the upstream dialog as the fallback. The optional
+			// focus ("name") comes from our Rename item. (patched by dsh-claude-project-ui)
 			const bridge = typeof globalThis !== "undefined" ? globalThis.__dshProjectHubSettings : void 0;
 			if (typeof bridge === "function") {
 			try {
-				bridge(project);
+				bridge(project, focus);
 			} catch {
 				setSettingsId(project.id);
 			}
@@ -2612,6 +2614,7 @@ function ProjectMenu({ project, actions, t, onOpenChange }) {
 	const act = (id) => {
 		setOpen(false);
 		if (id === "pin") actions.togglePin(project);
+		else if (id === "rename") actions.openSettings(project, "name");
 		else if (id === "settings") actions.openSettings(project);
 		else if (id === "archive") actions.toggleArchive(project);
 		else if (id === "delete") actions.askDelete(project);
@@ -2672,6 +2675,10 @@ function ProjectMenu({ project, actions, t, onOpenChange }) {
 			shortcut: { keys: ["P"] }
 		}],
 		...notifyItems,
+		{
+			id: "rename",
+			label: t("menu.rename")
+		},
 		{
 			id: "settings",
 			label: t("menu.settings"),
@@ -5899,7 +5906,9 @@ exports.inject = inject;
      * dialog stays as the fallback when this half is not mounted at all.
      */
     const projectSettingsStore = {
-      snapshot: { open: false, projectId: null, section: "general" },
+      // focus: "name" is the Rename item's deep link — open the dialog on the
+      // name field instead of building a second rename dialog.
+      snapshot: { open: false, projectId: null, section: "general", focus: null },
       listeners: new Set(),
       subscribe(listener) {
         projectSettingsStore.listeners.add(listener);
@@ -5910,7 +5919,7 @@ exports.inject = inject;
       getSnapshot() {
         return projectSettingsStore.snapshot;
       },
-      show(projectId, section) {
+      show(projectId, section, focus) {
         const id = typeof projectId === "string" ? projectId : "";
         if (id.length === 0) return;
         // One overlay at a time, like every other dialog here.
@@ -5919,7 +5928,8 @@ exports.inject = inject;
         projectSettingsStore.snapshot = {
           open: true,
           projectId: id,
-          section: PROJECT_SETTINGS_SECTIONS.includes(section) ? section : "general"
+          section: PROJECT_SETTINGS_SECTIONS.includes(section) ? section : "general",
+          focus: focus === "name" ? "name" : null
         };
         notifyAll(projectSettingsStore.listeners, "project settings");
       },
@@ -5927,12 +5937,12 @@ exports.inject = inject;
         if (!projectSettingsStore.snapshot.open) return;
         const next = PROJECT_SETTINGS_SECTIONS.includes(section) ? section : "general";
         if (projectSettingsStore.snapshot.section === next) return;
-        projectSettingsStore.snapshot = { ...projectSettingsStore.snapshot, section: next };
+        projectSettingsStore.snapshot = { ...projectSettingsStore.snapshot, section: next, focus: null };
         notifyAll(projectSettingsStore.listeners, "project settings");
       },
       hide() {
         if (!projectSettingsStore.snapshot.open) return;
-        projectSettingsStore.snapshot = { open: false, projectId: null, section: "general" };
+        projectSettingsStore.snapshot = { open: false, projectId: null, section: "general", focus: null };
         notifyAll(projectSettingsStore.listeners, "project settings");
       }
     };
@@ -7515,6 +7525,7 @@ exports.inject = inject;
       const [busy, setBusy] = React.useState(false);
       const [actionError, setActionError] = React.useState(null);
       const [archiveConfirm, setArchiveConfirm] = React.useState(false);
+      const nameInput = React.useRef(null);
 
       // A different project is a different dialog: drop the old data first.
       React.useEffect(() => {
@@ -7548,6 +7559,20 @@ exports.inject = inject;
         };
       }, [state.open, state.projectId]);
       React.useEffect(reload, [reload]);
+
+      // The ⋮ menu's Rename item deep-links here: once the project is loaded, put
+      // the caret in the name field and select the old name so typing replaces it.
+      React.useEffect(() => {
+        if (!state.open || state.focus !== "name" || state.section !== "general" || data === null) return;
+        const input = nameInput.current;
+        if (input === null || input === undefined) return;
+        try {
+          input.focus();
+          if (typeof input.select === "function") input.select();
+        } catch {
+          // a host without a real input is not worth failing over
+        }
+      }, [state.open, state.focus, state.section, data]);
 
       // Usage for a cold thread is computed on the host: ask again while any row
       // is still unknown, stop as soon as the host says none is pending.
@@ -7674,6 +7699,7 @@ exports.inject = inject;
                   h("input", {
                     type: "text",
                     style: S.input,
+                    ref: nameInput,
                     value: name,
                     maxLength: 60,
                     disabled: busy,
@@ -9039,9 +9065,11 @@ exports.inject = inject;
       // (patch listed in scripts/sync-client.mjs). Set before the vendored half
       // mounts so its first render already sees it.
       try {
-        globalThis.__dshProjectHubSettings = (project) => {
+        globalThis.__dshProjectHubSettings = (project, focus) => {
           const id = project !== null && typeof project === "object" && typeof project.id === "string" ? project.id : "";
-          if (id.length > 0) projectSettingsStore.show(id);
+          // "name" comes from the ⋮ menu's Rename item: open the dialog on the
+          // general section and put the caret in the name field.
+          if (id.length > 0) projectSettingsStore.show(id, "general", focus === "name" ? "name" : null);
         };
         ctx.effect(
           () => () => {

@@ -477,9 +477,15 @@ export async function runClientChecks(check, clientPath) {
     projectSettingsStore.hide();
     bridge({});
     if (projectSettingsStore.getSnapshot().open) throw new Error("a subjectless call opened the dialog");
-    bridge({ id: "p-bridge", title: "Bridge" });
+    // The Rename item deep-links to 通用 → 名称和图标.
+    bridge({ id: "p-bridge", title: "Bridge" }, "name");
+    const renaming = projectSettingsStore.getSnapshot();
+    if (!renaming.open || renaming.projectId !== "p-bridge" || renaming.section !== "general" || renaming.focus !== "name") {
+      throw new Error("the Rename item did not deep-link to the name field: " + JSON.stringify(renaming));
+    }
     projectSettingsStore.setSection("advanced");
     if (projectSettingsStore.getSnapshot().section !== "advanced") throw new Error("sections do not switch");
+    if (projectSettingsStore.getSnapshot().focus !== null) throw new Error("switching sections must drop the name focus");
     projectSettingsStore.setSection("nope");
     if (projectSettingsStore.getSnapshot().section !== "general") throw new Error("an unknown section must fall back");
     projectSettingsStore.hide();
@@ -499,9 +505,16 @@ export async function runClientChecks(check, clientPath) {
     if (!source.includes('callThreadsHost("projects.update", { id: project.id, icon })')) throw new Error("the icon does not write back");
     if (!source.includes('callThreadsHost("projects.archive", { id: project.id })')) throw new Error("archive is not wired");
     if (!source.includes('fetchProject(state.projectId)')) throw new Error("the dialog does not read the project route");
-    // The vendored menu patch (vendor/dsh-threads) calls the bridge first.
+    // The dialog focuses the name input only for that deep link.
+    if (!source.includes('state.focus !== "name"')) throw new Error("the name focus is not wired");
+    if (!source.includes("ref: nameInput")) throw new Error("the name input has no ref");
+    // The vendored menu patches (vendor/dsh-threads) call the bridge and carry
+    // the Rename item before Settings.
     const full = fullSource();
     if (!full.includes("globalThis.__dshProjectHubSettings")) throw new Error("the vendored menu patch is gone");
+    if (!full.includes('id: "rename"')) throw new Error("the Rename item is not in the menu");
+    if (!full.includes('t("menu.rename")')) throw new Error("the Rename label is not wired");
+    if (!full.includes('actions.openSettings(project, "name")')) throw new Error("Rename does not open settings with focus=name");
     if (!full.includes("h(ProjectSettingsDialog)")) throw new Error("the overlay does not render the dialog");
   });
 

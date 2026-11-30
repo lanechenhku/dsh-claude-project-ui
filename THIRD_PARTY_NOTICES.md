@@ -40,7 +40,7 @@ Copyright (c) 2026 fky — MIT
 
 我们对上游的改动分两类，**分开记录**，因为它们的机制和重新同步时要做的事不一样。
 
-#### 内联层补丁（8 处，不改上游文件）
+#### 内联层补丁（9 处，不改上游文件）
 
 只在把 `dist/client.js` 内联进 `src/client.js` 时应用，写在 `scripts/sync-client.mjs` 的
 `PATCHES` 表里，每条都有「为什么」，并被 `vendor/dsh-threads/VENDORED.md` 与
@@ -56,6 +56,7 @@ Copyright (c) 2026 fky — MIT
 | 6 | 这类行不显示 `#0`，改显示看板图标 | 它不是讨论串编号，不该编一个号 |
 | 7 | 新增 `openBoardWaiting()` / `boardWaitingRows()` 两个小函数 | 上面两条的实现；它们只读本插件通过 `threadsWaitingBridge` 提供的真实数据 |
 | 8 | 项目 ⋮ 菜单的「设置」改为优先调用 `globalThis.__dshProjectHubSettings`（本包注册的五节项目设置对话框），没有 bridge 时回退上游对话框 | 用户要看到 Claude 式五节设置，而不是上游那三节；槽位到不了 dsh-threads 自己的 ⋮ 菜单，所以只能改这一处行为 |
+| 9 | 新增 ⋮ 菜单的「重命名 / Rename」项（中英文案 + 菜单项 + act 分支） | 用户截图里菜单第一条是重命名；点它打开同一个设置对话框并聚焦名称输入框（`openSettings(project, "name")`） |
 
 #### 内嵌文件上的逐字节修改（2 条，`dist/client.js`）
 

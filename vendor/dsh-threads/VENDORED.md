@@ -63,7 +63,7 @@ pnpm 11, which blocks prepare scripts`），所以 tag 里的 `dist/` 就是发�
 3. **让路**：用户自己装了并启用了上游包时，上面两处都不挂载（`src/threads-vendor.js`
    的 `vendorDecision()`），见 README 的「两个档」一节。
 
-### 8 处补丁（`scripts/sync-client.mjs` 的 `PATCHES`）
+### 9 处补丁（`scripts/sync-client.mjs` 的 `PATCHES`）
 
 内联的不是上游原文，而是「上游原文 + 下表」。每条补丁在脚本里都有一个**只出现一次**的
 锚点，上游一改代码、锚点找不到，`npm test` 会直接失败，而不是悄悄少打一条：
@@ -78,6 +78,7 @@ pnpm 11, which blocks prepare scripts`），所以 tag 里的 `dist/` 就是发�
 | 6 | a board row is not numbered, so it shows the board glyph instead of "#0" | 不伪造讨论串编号 |
 | 7 | one helper: open the project board for a row that has no thread of its own | 新增 `openBoardWaiting()`，只做一件事：调 `threadsWaitingBridge.open()`（由本插件设置成「打开项目看板」） |
 | 8 | the ⋮ menu's 设置 opens the host bundle's own project settings instead of upstream's three-section dialog | 「设置」优先打开我们的五节项目设置对话框（宿主 bundle 通过 `globalThis.__dshProjectHubSettings` 提供）；没有这个 bridge 时回退到上游原本的对话框 |
+| 9 | 新增 ⋮ 菜单的「重命名 / Rename」（4 条锚点：`the Rename item's label exists in Chinese`、`the Rename item's label exists in English`、`the ⋮ menu gets a Rename item before Settings (upstream has none)`、`Rename opens our settings dialog with the name field focused`） | 上游菜单没有这一项；点它打开同一个五节对话框并**聚焦到「通用 → 名称和图标」**（`openSettings(project, "name")` → bridge 的 `focus`），不新做对话框 |
 
 这些改动不改变上游的行为语义：只是把「等待您处理」这块从「几乎恒为 0」接成「真的在等你的
 东西」，并让空态说明它到底收了什么。

@@ -99,14 +99,14 @@ export const PATCHES = [
     "the ⋮ menu's 设置 opens the host bundle's own project settings instead of upstream's three-section dialog",
     '\t\topenSettings: (project) => setSettingsId(project.id),',
     [
-      '\t\topenSettings: (project) => {',
+      '\t\topenSettings: (project, focus) => {',
       '\t\t\t// The host bundle can offer its own Claude-shaped settings dialog; use it',
-      '\t\t\t// when present, and keep the upstream dialog as the fallback. (patched by',
-      '\t\t\t// dsh-claude-project-ui)',
+      '\t\t\t// when present, and keep the upstream dialog as the fallback. The optional',
+      '\t\t\t// focus ("name") comes from our Rename item. (patched by dsh-claude-project-ui)',
       '\t\t\tconst bridge = typeof globalThis !== "undefined" ? globalThis.__dshProjectHubSettings : void 0;',
       '\t\t\tif (typeof bridge === "function") {',
       '\t\t\ttry {',
-      '\t\t\t\tbridge(project);',
+      '\t\t\t\tbridge(project, focus);',
       '\t\t\t} catch {',
       '\t\t\t\tsetSettingsId(project.id);',
       '\t\t\t}',
@@ -115,6 +115,33 @@ export const PATCHES = [
       '\t\t\tsetSettingsId(project.id);',
       '\t\t},'
     ].join("\n")
+  ],
+  [
+    "the Rename item's label exists in Chinese",
+    '\t"menu.settings": "设置",',
+    '\t"menu.settings": "设置",\n\t"menu.rename": "重命名",'
+  ],
+  [
+    "the Rename item's label exists in English",
+    '\t"menu.settings": "Settings",',
+    '\t"menu.settings": "Settings",\n\t"menu.rename": "Rename",'
+  ],
+  [
+    "the ⋮ menu gets a Rename item before Settings (upstream has none)",
+    '\t\t{\n\t\t\tid: "settings",',
+    [
+      '\t\t{',
+      '\t\t\tid: "rename",',
+      '\t\t\tlabel: t("menu.rename")',
+      '\t\t},',
+      '\t\t{',
+      '\t\t\tid: "settings",'
+    ].join("\n")
+  ],
+  [
+    "Rename opens our settings dialog with the name field focused",
+    '\t\telse if (id === "settings") actions.openSettings(project);',
+    '\t\telse if (id === "rename") actions.openSettings(project, "name");\n\t\telse if (id === "settings") actions.openSettings(project);'
   ],
 ];
 
