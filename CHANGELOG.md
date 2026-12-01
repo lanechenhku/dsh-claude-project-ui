@@ -9,8 +9,12 @@
 - `files` 白名单补上 **`scripts/`**（0.5.0 的包里没有它，装包后跑不了 `npm run sync-client`），
   并加了一条打包清单守卫（`test/vendor-checks.mjs`）；
 - **第二阶段「等待您处理」的全部改动**都在这一版里（0.5.0 是从开发中途的工作区打出去的，没有它）；
-- **description 跟着内嵌改了**：不再写「dsh-threads 可选」，改成「讨论串能力随包自带（内置 dsh-threads，MIT），
-  不需要另装」（本文件末尾附最终文本与字符数）；
+- **description 跟着内嵌改了**：不再写「dsh-threads 可选」，改成「Claude Projects 式的项目界面，一个包搞定……
+  内置 dsh-threads（MIT），不用另装」（118 字符，本文件末尾附最终文本）；
+- **README 按产品页重写**（中英各一份：本文件 + 新 `README.en.md`）：首屏一句话定位 → 状态行 → 四张带图注的
+  真实界面截图（GitHub raw 绝对 URL）→ 「已内置上游，不用装两个」→ 按界面分区的完整功能清单 → 致谢 →
+  隐私 → 安装 / 卸载 / 回滚 → 更多文档。截图在 `docs/media/`，**不随 npm 包发布**（`files` 里加了 `!docs/media`，
+  `npm pack` 清单已核对为 0 个 `docs/media/` 文件）；
 - **README 新增「隐私与数据 / Privacy & data」一节**（中英对称，8 行）：会读什么、不会做什么（零外联 /
   零遥测；内嵌 dsh-threads 的 `fetch` 只有同源 `api/dsh-threads`，子进程只有 `execFile('git')`）、
   数据全在本机，以及一个诚实的边界——`dsh_threads.json` 是全局的、不随 profile 隔离，
@@ -223,9 +227,11 @@
 
 `package.json` 的 `description` 就是商店卡片标题下方那段，0.5.1 起改成：
 
-> 想要 Claude Projects 的项目界面？DeepSeek Harness 里就有：侧栏「项目看板」把项目、讨论串与任务铺在一屏，项目可挂多个辅助文件夹（系统原生选择器），讨论串回报自动变任务。讨论串能力随包自带（内置 dsh-threads，MIT），不需要另装。中英双语。
+> Claude Projects 式的项目界面，一个包搞定：DSH 侧栏「项目看板」把项目、讨论串与任务铺在一屏，项目可挂多个辅助文件夹（系统原生选择器），讨论串回报自动变任务，中英双语。内置 dsh-threads（MIT），不用另装。
 
-**142 个字符**（中文按 1 计）。不再出现「dsh-threads 可选 / 需要另装」这类已经过时的说法。
+**118 个字符**（`[...s].length`；上限 160）。不再出现「dsh-threads 可选 / 需要另装」这类已经过时的说法；
+GitHub About（314 字符，中文在前、英文在后）与 README 首屏的同一句话见
+[`docs/store-copy-0.5.1.md`](docs/store-copy-0.5.1.md)，三处口径一致。GitHub About 的 `gh repo edit` **尚未执行**。
 
 ### 「一键安装上游」入口保留，但默认不出现
 

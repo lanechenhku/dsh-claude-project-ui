@@ -1,5 +1,10 @@
 # GitHub About：最终文本与历史候选
 
+> **2026-12-01（0.5.1）：本文件已过时。** 0.5.1 起讨论串能力内置，About 与 description 的口径
+> 换成「Claude Projects 式的项目界面，一个包搞定……内置 dsh-threads（MIT），不用另装」，
+> 最终三份文案见 [`store-copy-0.5.1.md`](store-copy-0.5.1.md)。下面 0.4.4 的 333 字符版
+> 只作历史留档，**不要再贴到 GitHub / npm**。
+>
 > **2026-12-01（0.4.4）**：定位改为「想要 Claude Projects 的项目界面，就用它」。
 > 0.4.1 的三条旧候选（都写 `built on dsh-threads` / `Needs dsh-threads`）**已废除**，仅留在文末作历史；
 > 当前文本见下面「0.4.4 最终 About（333 字符）」。
