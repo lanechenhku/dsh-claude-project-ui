@@ -132,6 +132,11 @@
   所以已启用时这一块现在是：状态行 + **打开记忆**按钮（`layout.selectPanel("auto-memory")`，失败时改显「左侧导航 → 记忆」，
   不留死按钮）+ 一行「没有独立 DSH 设置项」的说明；五段用法说明默认折叠，点「怎么用它（展开）」才显示。未启用仍是「启用」/
   「安装」按钮（走插件通道）。
+- **修掉看板空白真因**：`CurrentProjectExtras` 内部读 `props.t` 做 i18n，而 BoardTab 的调用点漏传 `t`，
+  于是真实 GUI 里组件一渲染就 `TypeError: t is not a function`，整块面板被 React 卸载成黑屏（宿主接口一直正常）。
+  已在该调用点补上 `t`，并逐一核对了其它同样读 `props.t` 的组件（ThreadRow / TaskRow / GoalEditor / UsagePanel /
+  ProjectCard / NoThreadsNotice / ConventionsSection / SettingsPanelBody）——调用点都传了，只有这一处漏。
+  新增回归断言：直接调用 `CurrentProjectExtras` 渲染一次（不抛、返回非空），并断言调用点源码里确实传了 `t`。
 - **看板面板的崩溃错误现在能看见了**：整块看板（不只是卡片列表）包进 `BoardBoundary`，渲染异常时面板里显示
   `error.message` + 前 3 层 stack（`stackLines`）+「复制错误」与「重试」按钮，同时 `console.error` 一份；
   宿主返回异常、无当前项目、正常三种情况都保证有可见内容。`usage.total:null` / `threads.projects`（数字）

@@ -8415,6 +8415,9 @@ exports.inject = inject;
                 extras: h(CurrentProjectExtras, {
                   project: grouped.current,
                   usage,
+                  // i18n must ride along: CurrentProjectExtras reads props.t and
+                  // this call site had forgotten it, which crashed the whole board.
+                  t,
                   lang,
                   sandboxAvailable: data.sandbox.available === true
                 })
@@ -10184,6 +10187,7 @@ exports.inject = inject;
         threadsConflictView,
         BoardBoundary,
         BoardPane,
+        CurrentProjectExtras,
         stackLines,
         focusSettingsNameInput
       }

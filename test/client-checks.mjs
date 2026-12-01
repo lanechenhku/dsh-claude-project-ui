@@ -120,7 +120,10 @@ async function loadClient(clientPath) {
   if (captured.spec === null) throw new Error("the client bundle never called the module loader");
   if (captured.spec.id !== "dsh-claude-project-ui") throw new Error("unexpected module id " + captured.spec.id);
   const react = {
-    createElement: () => null,
+    // A lightweight element node: component functions can be called directly in
+  // checks (they execute their bodies, and a missing prop still throws), while
+  // nothing in the bundle needs a real renderer.
+  createElement: (type, props) => ({ type, props: props ?? {} }),
     useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}],
     useEffect: () => {},
     useCallback: (fn) => fn,
@@ -203,7 +206,7 @@ export async function runClientChecks(check, clientPath) {
   const { projectIconId, PROJECT_ICON_IDS, PROJECT_ICON_CHOICES } = helpers;
   const { createSettingsInjector, focusSettingsNameInput, noCurrentProjectNote, installView, sidebarProjectOrder, threadsConflictView } = helpers;
   const { autoResolvePlan, autoResolveDue } = helpers;
-  const { BoardBoundary, stackLines } = helpers;
+  const { BoardBoundary, stackLines, CurrentProjectExtras } = helpers;
   const tZh = (key, params) => translate("zh", key, params);
 
 
@@ -653,6 +656,35 @@ export async function runClientChecks(check, clientPath) {
 
 
 
+
+
+  check("board: CurrentProjectExtras renders when t reaches it (the blank board's real cause)", () => {
+    const project = {
+      id: "p1",
+      title: "P",
+      goal: "",
+      folder: "/tmp/p",
+      extraFolders: [],
+      icon: "folder",
+      activity: "2026-12-01T00:00:00.000Z",
+      threads: []
+    };
+    const usage = usageBlock(null);
+    const element = CurrentProjectExtras({ project, usage, t: tZh, lang: "zh", sandboxAvailable: true });
+    if (element === null || element === undefined) throw new Error("the extras rendered nothing");
+    // The crash class must stay loud: a missing t is a TypeError, not a blank.
+    let threw = false;
+    try {
+      CurrentProjectExtras({ project, usage, lang: "zh" });
+    } catch (error) {
+      threw = error instanceof TypeError;
+    }
+    if (!threw) throw new Error("a missing t no longer fails loudly");
+    // The actual bug was the call site, which no props test can see.
+    if (!/h\(CurrentProjectExtras,\s*\{[^}]*\bt,/.test(ourSource())) {
+      throw new Error("BoardTab does not pass t to CurrentProjectExtras");
+    }
+  });
 
   check("settings: the auto-memory block opens its panel, or names the path, and folds the manual", () => {
     const source = ourSource();
