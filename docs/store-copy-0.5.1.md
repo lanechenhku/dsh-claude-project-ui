@@ -41,7 +41,7 @@ node -e 'console.log([...process.argv[1]].length)' "Claude Projects 式的项目
 **323 字符**（上限 350，留 27 字符余量；中文在前、英文在后、单行、0 个 emoji）
 
 ```text
-Claude Projects 式的项目界面，一个包搞定。而且比A社的更好。DSH 侧栏「项目看板」把项目、讨论串与任务铺在一屏，回报自动变任务，项目可挂多个辅助文件夹（系统原生选择器），中英双语、设置面板直改。已内置 @kyf-eng/dsh-threads（MIT），不用另装；装了上游会提示并一键停用。 Claude-Projects-style project UI for DSH: projects, threads and tasks on one board, extra folders, reports become tasks. Built-in dsh-threads (MIT) — no second install.
+Claude Projects 式的项目界面，一个包搞定。而且比A社的更好。DSH 侧栏「项目看板」把项目、讨论串与任务铺在一屏，回报自动变任务，项目可挂多个辅助文件夹（系统原生选择器），中英双语。已内置 @kyf-eng/dsh-threads（MIT），不用另装；装了上游会提示并一键停用。 Claude-Projects-style project UI for DSH: projects, threads and tasks on one board, extra folders, reports become tasks. Better than the one from A. Built-in dsh-threads (MIT) — no second install.
 ```
 
 计数：
