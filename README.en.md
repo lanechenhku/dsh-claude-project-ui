@@ -2,7 +2,7 @@
 
 # dsh-claude-project-ui
 
-**Claude Projects-style project UI for DeepSeek Harness, all in one package.**
+**Claude Projects-style project UI for DeepSeek Harness, all in one package — and better than the original.**
 
 Projects, threads, tasks and token usage on one sidebar board.
 
