@@ -1,39 +1,90 @@
+<div align="center">
+
 # dsh-claude-project-ui
+
+**Claude Projects-style project UI for DeepSeek Harness, all in one package — and better than the original.**
+
+Projects, threads, tasks and token usage on one sidebar board.
+
+[![npm](https://img.shields.io/npm/v/dsh-claude-project-ui?color=cb3837&label=npm)](https://www.npmjs.com/package/dsh-claude-project-ui)
+[![npm downloads](https://img.shields.io/npm/dt/dsh-claude-project-ui?label=downloads)](https://www.npmjs.com/package/dsh-claude-project-ui)
+[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.1--rc.2%20%3C0.3.0-4b6bfb)](#install)
+[![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+![中文 / English](https://img.shields.io/badge/UI-中文%20%2F%20English-555)
 
 **English** · [简体中文](README.md)
 
-> **Claude Projects-style project UI, all in one package — and better than the one from A.**
+</div>
 
-One "Project board" tab in the right sidebar lays **projects · threads · tasks** out on a single page:
-the current project pinned on top, the rest by recent activity, and each project's threads and tasks
-expand right below it. A project can mount **several extra folders** (picked with the OS folder chooser),
-each thread's **report rolls up into a board task**, and the project goal and conventions are injected
-into the main conversation and every thread. Bilingual panel; settings live in the panel.
+![Project board: the project list on the left; the current project card, goal, folders and threads on the right](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/board.png)
 
-**Status**: `v0.5.1` · DeepSeek Harness `>=0.2.1-rc.2 <0.3.0` · verified on **DSH 0.2.2** (`0.2.2-rc.3`,
-`0.2.2-rc.5` desktop) · ships `@kyf-eng/dsh-threads@0.2.0` (MIT, pinned to fork `469f32c`) · bilingual UI ·
-`npm test` passes 131 checks
+<sub>Real UI with demo data: the project list on the left, the main conversation in the middle, the Project board on the right.</sub>
 
-*Screenshots from the real UI; project names and local paths are blurred and the conversation area is cleared.*
+## Why
 
-![Project list and the ⋮ menu, with the board on the right](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/projects-board.png)
+DSH gets a lot done, but once you have a few projects, "which thread is running, which one is waiting on me,
+how many tokens did this project burn" is scattered everywhere. This plugin adds a **Project board** tab to the
+right sidebar and puts it all on one page:
 
-*Left: the project list and the ⋮ menu (unpin / notifications / rename / settings / archive / delete; project names
-blurred, only the icon, the pin star and the thread count remain). Right: the **top** of the Project board — the
-project-conventions banner, the current project card (20 threads / 23 tasks / last activity), the project goal,
-`Folder · 2` / Name · icon / Usage / Archive, the extra folders and the thread list.*
+- 🗂 **One board per project**: the current project pinned on top with its goal, folders, threads and tasks; every other project below, by recent activity, expanded on click.
+- 🧵 **Threads out of the box**: [`@kyf-eng/dsh-threads`](https://github.com/Kyf-eng/dsh-threads) (MIT) is built in, **no second install**.
+- ✅ **Reports become tasks**: each thread's `thread_report` rolls up into a board task; anything that really needs your call lands in "Waiting on you" at the top.
+- 📊 **Per-thread token usage**: uncached input / output / cache read / cache write, plus each thread's share of the project, so you see who is burning tokens.
+- 🧹 **Auto-resolve idle threads**: finished threads with no activity for N days (3 by default, 1–30) move to Resolved on their own; a new message brings them back.
+- 📁 **Many folders per project**: mount up to 8 extra directories (OS folder chooser), registered as writable sandbox roots for every session.
+- 🧠 **Context, injected for you**: project goal, conventions, a board snapshot and recent progress ride along with every new thread's first step.
+- 🌐 **Bilingual, settings in the panel**: follows DSH's language live, or lock it to 中文 / English.
 
-![Project settings · Environment, with the Threads tab](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/threads-settings.png)
+## Install
 
-*Project settings · Environment: the main folder, the extra folders and "Manage folders…"; the Threads tab sits on
-the right. Paths and conversation text have been removed.*
+Requires DeepSeek Harness `>=0.2.1-rc.2 <0.3.0` (verified on DSH 0.2.2 desktop).
 
-## The thread half is built in — no second package
+- **Desktop app**: **Settings → Plugins → Marketplace**, search `dsh-claude-project-ui`, install, then **quit DSH completely and start it again**.
+- **`web` / `tui` / custom profiles**:
 
-**This package ships `@kyf-eng/dsh-threads` 0.2.0 (MIT, by fky). Threads, projects, tasks and the sidebar
-thread list are inside; you do not install the upstream plugin separately.**
+  ```sh
+  dsh plugin --profile web add dsh-claude-project-ui
+  ```
 
-- **One package is the whole experience**: projects, threads, tasks, board, knowledge base, folders.
+You get a **Project board** tab in the right sidebar and a "▤ Project board" button in the session header.
+Offline install, uninstall and rollback: see [Install details](#install-details).
+
+## Quick start
+
+```text
+/hub status        which project am I in, how much knowledge / how many tasks
+/hub note always run node test/harness.mjs before a release
+/hub add Release checklist | 1) run tests 2) npm pack 3) gh release
+/hub brief         a project brief to paste into thread_open.task
+```
+
+The board shows the new task and every thread's state; a new thread starts with the project notes, the board
+snapshot and recent progress already in context.
+
+![The main conversation opens a thread; its report comes back; the Threads panel on the right](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/threads.png)
+
+<sub>Open a thread in one sentence; it works in the background and its report comes back to the main conversation and the board. The ⋮ menu pins, renames, opens settings, archives.</sub>
+
+![Project settings · General: goal, goal status and auto-resolve days](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/settings-auto-resolve.png)
+
+<sub>Project settings: General / Memory / Environment / Usage. Auto-resolve days live here.</sub>
+
+## One package, not two
+
+This package ships `@kyf-eng/dsh-threads` 0.2.0 (MIT, by fky): threads, projects, tasks and the sidebar thread list are inside.
+
+| Your setup | Who provides threads | What the board does |
+|---|---|---|
+| Only this plugin (most people) | the built-in copy | works, no banner |
+| Upstream installed but not enabled | the built-in copy | works, no banner |
+| This plugin + upstream enabled | both mount; one owns the storage domain | a "the two conflict" banner + a **Disable it** button (you press it; we never disable another plugin for you) |
+| You want upstream as published | upstream | disable this plugin |
+
+The data is always the same file (`~/.dsh/storages/dsh_threads.json`): switching, disabling or uninstalling loses no projects or threads.
+
+<details>
+<summary><b>What happens when both are enabled, and how one package carries both</b></summary>
+
 - **Already installed upstream?** Both try to own the `dsh_threads` storage domain. We never disable another
   plugin for you: the board shows "the official dsh-threads is also running; the two conflict. Disable it"
   and the button (DSH's `pluginManager.setBundleEnabled`) is yours to press. A restart applies it.
@@ -46,6 +97,8 @@ thread list are inside; you do not install the upstream plugin separately.**
 **How one package can carry both halves**: a DSH package has exactly one client entry (`exports["./client"]`),
 so upstream's browser half is inlined into our single bundle, and its host half is mounted in our own plugin
 scope. Evidence: [`docs/vendoring-feasibility.md`](docs/vendoring-feasibility.md).
+
+</details>
 
 ## Compared with upstream `@kyf-eng/dsh-threads`
 
@@ -66,9 +119,12 @@ the right is added or changed on top of upstream; where the capability itself is
 | Both enabled | no detection: both packages ask for the `dsh_threads` storage domain, whoever opens first owns it | a banner at the top of the board plus a **Disable it** button (`setBundleEnabled`); a held domain shows the same button instead of a blank panel; it never disables another plugin automatically |
 | Install | install `@kyf-eng/dsh-threads` yourself (npm 0.2.0 / fork tag `v0.2.0-baseline`) | one package: 0.2.0 built in (MIT, pinned `469f32c`, 12 inline patches + 3 sidebar fixes), no second install |
 
-## Features
+## Features in detail
 
-### Sidebar project list
+Grouped by where they live in the UI; expand any section.
+
+<details>
+<summary><b>Sidebar project list</b></summary>
 
 - **Order**: pinned projects first (in the host's relative order), then everything else by **recent activity**
   (the newest of the project and its threads), ties broken by title → id.
@@ -78,7 +134,10 @@ the right is added or changed on top of upstream; where the capability itself is
 - **Row marks**: waiting on you / threads running / main conversation running / the project's own icon from one
   **monochrome** icon set (no emoji).
 
-### Board tab
+</details>
+
+<details>
+<summary><b>Board tab</b></summary>
 
 - **Current project card**: 3px accent bar, name, monospace path, a summary line (`18 threads · 21 tasks · last activity just now`), "Change…" and an expand arrow.
 - **Project goal**: multi-line "What do you want to get done?", saved into the project record (the same field `context_brief` prints as "Goal:"), which immediately rebuilds the injected text; ⌘/Ctrl+Enter saves too.
@@ -91,7 +150,10 @@ the right is added or changed on top of upstream; where the capability itself is
 - **Errors do not blank the panel**: a render failure shows the error text with Copy / Retry and says the host route is fine.
 - Board data comes from the read-only host route `POST /project-hub/board`; in `tui` / headless the board degrades to `/hub board` and the `board_list` tool.
 
-### Project settings: General / Memory / Environment / Usage
+</details>
+
+<details>
+<summary><b>Project settings: General / Memory / Environment / Usage</b></summary>
 
 The "⋮ → Settings" dialog is dsh-threads' own panel with four tabs (Environment is added by this plugin):
 
@@ -102,19 +164,28 @@ The "⋮ → Settings" dialog is dsh-threads' own panel with four tabs (Environm
 - Injection is anchored on two data attributes added to the native dialog (project id and active tab), so content lands in the right tab without depending on which project the board happens to show.
 - **⋮ menu**: pin/unpin, notifications, **Rename** (monochrome pencil icon; opens the original panel and focuses its own name input), settings, archive/unarchive, delete.
 
-### Memory tab: conventions + auto memory
+</details>
+
+<details>
+<summary><b>Memory tab: conventions + auto memory</b></summary>
 
 - **Project conventions** are the same short entries `kb_add` and `/hub add` write (one `knowledge.json`), so anything the model adds shows up here; saving refreshes the injected text for the main conversation and every thread. A lighter row in the board opens the same editor.
 - **Auto memory** detects whether `dsh-auto-memory` is installed and enabled and offers Install / Enable / **Open memory** (through DSH's plugin channel and `layout.selectPanel`, falling back to the written path "left navigation → Memory"). It states that the plugin has no separate DSH settings — toggles, limits and import/export live in its own panel's Settings tab — and keeps the five usage paragraphs collapsed. This plugin only provides the entry point.
 
-### Usage
+</details>
+
+<details>
+<summary><b>Usage</b></summary>
 
 - **Four buckets per thread**: uncached input, output, cache read, cache write, from DSH's `tokenUsage` projection.
 - **Share** is against **all threads of this project** (the main conversation is not a row); numbers above 10k use 万/亿 with the exact value on hover.
 - **Cold sessions never block**: a thread without numbers shows `—`; the host fills it in from DSH's session query in the background and caches it in the project's `usage.json`, so the second visit is instant.
 - No number is shown as `—`, never a made-up 0.
 
-### Thread states and auto-resolve
+</details>
+
+<details>
+<summary><b>Thread states and auto-resolve</b></summary>
 
 - **"Waiting for you"** groups what really waits: pending approvals, `needs_decision` thread reports, and board tasks in the `waiting` state. The empty state says what it collects instead of padding the list.
 - **States**: waiting for you / running / idle / resolved; rows are finer-grained: running, starting, idle, blocked, needs decision, failed, stopped, resolved.
@@ -122,7 +193,10 @@ The "⋮ → Settings" dialog is dsh-threads' own panel with four tabs (Environm
 - **Auto-resolve**: a thread whose last activity is older than N days (default **3**, adjustable **1–30**) and whose last report was "done" moves to resolved, marked **auto**; running, waiting, blocked and resolved threads are never touched; a new message reopens it automatically.
 - The settings block reports "N moved to resolved automatically (done threads idle for more than M days)".
 
-### Context injection
+</details>
+
+<details>
+<summary><b>Context injection</b></summary>
 
 - **Goal**: upstream injects it into the main conversation; this plugin fills only the thread side (empty for the main role), so one prompt never carries the goal twice.
 - **Conventions**: injected into the main conversation and every thread.
@@ -131,7 +205,10 @@ The "⋮ → Settings" dialog is dsh-threads' own panel with four tabs (Environm
 - **Mounted folders**: every project session receives their absolute paths and what the sandbox does with them.
 - Text is truncated by characters (700–900 per section) and rebuilt every 10 seconds and on agent state changes.
 
-### Extra folders and the main folder
+</details>
+
+<details>
+<summary><b>Extra folders and the main folder</b></summary>
 
 - **Extra folders**: up to 8 per project (configurable), stored in this plugin's `projects/<id>/folders.json`; paths are `realpath`-normalized and non-directories, unreadable paths or symlink spellings are refused.
 - **Sandbox**: the host registers each as a writable root for every live session of the project (`workspace-write` only; `read-only` grants nothing); re-registered by a 10-second sweep after restarts and resumes.
@@ -142,7 +219,10 @@ The "⋮ → Settings" dialog is dsh-threads' own panel with four tabs (Environm
 - **Three entry points, one write path**: the board card ("Change…" + extra folders), the per-project rows in settings, and the "⚙ More folders…" button injected into dsh-threads' own folder card all open the same dialog and use the same writer. Settings deliberately has no "change all".
 - **Dialog**: portalled to `document.body`, locks body scroll, closes on Esc/backdrop, shows "Saved" for two seconds; "Browse…" uses the OS picker (Electron `dialog.showOpenDialog` or the host's `pickDirectory()`) and only fills the input — you still press "Add"; without a picker the button is not rendered and typing a path still works.
 
-### Knowledge base, tasks and commands
+</details>
+
+<details>
+<summary><b>Knowledge base, tasks and commands</b></summary>
 
 | Tool | What it does |
 |---|---|
@@ -169,7 +249,10 @@ The "⋮ → Settings" dialog is dsh-threads' own panel with four tabs (Environm
 
 Paste several lines at once and each `/hub` line runs in order; text after `→` is treated as a comment.
 
-### Bilingual
+</details>
+
+<details>
+<summary><b>Bilingual</b></summary>
 
 - Every string in the panel, dialog, settings and injected buttons lives in `MESSAGES.zh` / `MESSAGES.en` in
   `src/client.js`; tests check the two key sets match, no string is empty, and no key is unused.
@@ -177,7 +260,10 @@ Paste several lines at once and each `/hub` line runs in order; text after `→`
   `ctx.locale.register`) and re-renders immediately — no refresh. You can also pin 中文 or English in the board's ⚙.
 - Fallback order for a missing key: current language → English → Chinese → the key itself.
 
-### Sidebar fixes
+</details>
+
+<details>
+<summary><b>Sidebar fixes</b></summary>
 
 The built-in copy fixes two real upstream defects:
 
@@ -190,7 +276,10 @@ The built-in copy fixes two real upstream defects:
 - The mobile drawer's `max-height:120px` is deliberately untouched; all three changes carry `/* [sidebar-flow] */` markers,
   and `npm test` pins both the upstream and the patched hashes.
 
-### Compatibility and conflicts
+</details>
+
+<details>
+<summary><b>Compatibility and conflicts</b></summary>
 
 - **Runtime**: DeepSeek Harness `>=0.2.1-rc.2 <0.3.0`; the sidebar exists in the Web GUI (`desktop` / `web`).
 - **Built-in copy**: `@kyf-eng/dsh-threads@0.2.0` from fork tag `v0.2.0-baseline` = upstream release commit `469f32c`,
@@ -202,25 +291,7 @@ The built-in copy fixes two real upstream defects:
 - **One-click upstream install** is a **fallback only**: it appears when the profile selects upstream but it did not load
   (entry disabled, broken install). DSH runs pnpm, writes `bundles` and rolls back on failure. Normal users never see it.
 
-## Credits
-
-**The project → thread → task workflow comes from [`@kyf-eng/dsh-threads`](https://github.com/Kyf-eng/dsh-threads)
-by fky (GitHub [Kyf-eng](https://github.com/Kyf-eng)), released under MIT (`Copyright (c) 2026 fky`). This is a
-redistribution of a community plugin, not original work of ours.** Without it there would be no board.
-
-**Since 0.5.1 this package contains its code** (a real redistribution):
-
-- Source: fork tag [`v0.2.0-baseline`](https://github.com/lanechenhku/dsh-threads/releases/tag/v0.2.0-baseline) =
-  upstream release commit `469f32c3de8ccce61f88acdb527e5e0131c2ddd1` = npm `@kyf-eng/dsh-threads@0.2.0`.
-- License: MIT, `Copyright (c) 2026 fky`, verbatim in [`vendor/dsh-threads/LICENSE`](vendor/dsh-threads/LICENSE).
-- Per-file sha256, both hashes of the patched file, and **every change we made** (12 inline patches + 3 sidebar fixes)
-  are in [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md); the third-party statement is
-  [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
-- What we changed, briefly: the "waiting for you" section now really receives `needs_decision` reports and `waiting`
-  tasks, an honest empty state, a Rename item in the ⋮ menu, an Environment tab, two data anchors for injectors,
-  an immediate rebuild after saving, our own sidebar ordering, and the sidebar height/placement fixes.
-- What we add on top: the board (projects, threads, tasks on one page), extra folder mounts, the context brief and
-  knowledge base, reports converged into tasks, bilingual UI and in-panel settings.
+</details>
 
 ## Privacy and data
 
@@ -234,7 +305,7 @@ redistribution of a community plugin, not original work of ours.** Without it th
   thread title on this machine is visible to this plugin process (the board exists to show them). Use separate
   `DSH_HOME` values if that matters to you.
 
-## Install
+## Install details
 
 Requires DeepSeek Harness 0.2.1-rc.2 through 0.3.0.
 
@@ -268,21 +339,12 @@ dsh plugin --profile web add dsh-claude-project-ui
   installed (pinned command in the 0.5.0 CHANGELOG section).
 - **Prefer upstream**: disable this plugin, enable upstream — same data file.
 
-## Quick start (3 steps)
+## Reference
 
-After installing and **fully quitting and relaunching DSH**:
+Configuration, data locations, known limitations and development notes.
 
-```text
-/hub status        where am I, how much knowledge / how many tasks
-/hub note Tests must pass before publishing
-/hub add Release checklist | 1) tests 2) npm pack 3) gh release
-/hub brief         a brief to paste into thread_open.task
-```
-
-The board tab should show the task you just added and the thread states; a new thread carries the project
-instructions, the board snapshot and recent progress on its first step.
-
-## Configuration
+<details>
+<summary><b>Configuration</b></summary>
 
 Override in the profile's `cordis.patch.yml`: the same keys as the Chinese README (`dataDir`, `threadsStorage`,
 `threadsProfilesDir`, `workspaceStorage`, `knowledgeIndexMaxChars`, `kbIndexMaxDocs`, `boardContextMaxChars`,
@@ -290,7 +352,10 @@ Override in the profile's `cordis.patch.yml`: the same keys as the Chinese READM
 `maxKnowledgeChars`, `hideResolvedThreads`, `autoConvergeReports`). Defaults and effects are documented in the
 [Chinese README](README.md#配置).
 
-## Data
+</details>
+
+<details>
+<summary><b>Data</b></summary>
 
 ```
 ~/.dsh/project-hub/settings.json          board settings (language, visibility, convergence, cards, sort, auto-resolve days)
@@ -305,7 +370,10 @@ Override in the profile's `cordis.patch.yml`: the same keys as the Chinese READM
 Plain JSON, written atomically (temp file + rename). Switching the main folder touches
 `~/.dsh/storages/dsh_threads.json` and `~/.dsh/storages/workspace.json` instead, each backed up first.
 
-## Known limitations
+</details>
+
+<details>
+<summary><b>Known limitations</b></summary>
 
 - dsh-threads' storage file is read-only for us; a future format change degrades to "no injection" rather than an error.
 - The bundled copy is **pinned**; new upstream releases require replaying the patches.
@@ -320,7 +388,10 @@ Plain JSON, written atomically (temp file + rename). Switching the main folder t
 - Usage is a snapshot (a cold session is filled in the background, not recomputed within 5 minutes).
 - Resolved / archived threads are hidden by default; `board_list all=true` or `/hub board --all` shows everything.
 
-## Development
+</details>
+
+<details>
+<summary><b>Development (this repo)</b></summary>
 
 No build step: `exports` points at `src/` and the browser half is hand-written `src/client.js`. The only generated
 part is the inlined upstream block.
@@ -336,10 +407,35 @@ Do not hand-edit the block between `BEGIN VENDORED` and `END VENDORED`; `npm tes
 `scripts/sync-client.mjs` (`PATCHES`), each with a single-occurrence anchor. Resyncing is documented in
 [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md).
 
-## Relationship to Team mode
+</details>
+
+<details>
+<summary><b>Relationship to Team mode</b></summary>
 
 Team mode's task board belongs to one session's subagent tree; this board belongs to one dsh-threads project
 (the main conversation and all its threads). They complement each other and never write to each other.
+
+</details>
+
+## Credits
+
+**The project → thread → task workflow comes from [`@kyf-eng/dsh-threads`](https://github.com/Kyf-eng/dsh-threads)
+by fky (GitHub [Kyf-eng](https://github.com/Kyf-eng)), released under MIT (`Copyright (c) 2026 fky`). This is a
+redistribution of a community plugin, not original work of ours.** Without it there would be no board.
+
+**Since 0.5.1 this package contains its code** (a real redistribution):
+
+- Source: fork tag [`v0.2.0-baseline`](https://github.com/lanechenhku/dsh-threads/releases/tag/v0.2.0-baseline) =
+  upstream release commit `469f32c3de8ccce61f88acdb527e5e0131c2ddd1` = npm `@kyf-eng/dsh-threads@0.2.0`.
+- License: MIT, `Copyright (c) 2026 fky`, verbatim in [`vendor/dsh-threads/LICENSE`](vendor/dsh-threads/LICENSE).
+- Per-file sha256, both hashes of the patched file, and **every change we made** (12 inline patches + 3 sidebar fixes)
+  are in [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md); the third-party statement is
+  [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+- What we changed, briefly: the "waiting for you" section now really receives `needs_decision` reports and `waiting`
+  tasks, an honest empty state, a Rename item in the ⋮ menu, an Environment tab, two data anchors for injectors,
+  an immediate rebuild after saving, our own sidebar ordering, and the sidebar height/placement fixes.
+- What we add on top: the board (projects, threads, tasks on one page), extra folder mounts, the context brief and
+  knowledge base, reports converged into tasks, bilingual UI and in-panel settings.
 
 ## License
 

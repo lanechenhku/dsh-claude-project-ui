@@ -1,36 +1,87 @@
+<div align="center">
+
 # dsh-claude-project-ui
 
-**简体中文** · [English](#english) · [完整英文版 README.en.md](README.en.md)
+**Claude Projects 式的项目界面，一个包搞定。而且比A社的更好。**
 
-> **Claude Projects 式的项目界面，一个包搞定。而且比A社的更好。**
+给 DeepSeek Harness（DSH）装上项目看板：项目、讨论串、任务、用量，一屏看完。
 
-侧栏一个「项目看板」页签，把 **项目 · 讨论串 · 任务** 铺在同一屏：当前项目置顶，其余按最近活动排序，
-点开一个项目，它名下的讨论串与任务就展开在下面。每个项目还能挂**多个辅助文件夹**（macOS 走系统原生
-文件夹选择器），讨论串的**回报自动汇总成看板任务**，项目目标与项目约定自动注入主对话和每个讨论串。
-面板中英双语，设置就在面板里改。
+[![npm](https://img.shields.io/npm/v/dsh-claude-project-ui?color=cb3837&label=npm)](https://www.npmjs.com/package/dsh-claude-project-ui)
+[![npm downloads](https://img.shields.io/npm/dt/dsh-claude-project-ui?label=downloads)](https://www.npmjs.com/package/dsh-claude-project-ui)
+[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.1--rc.2%20%3C0.3.0-4b6bfb)](#安装)
+[![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+![中文 / English](https://img.shields.io/badge/UI-中文%20%2F%20English-555)
 
-**状态**：`v0.5.1` · 运行环境 DeepSeek Harness `>=0.2.1-rc.2 <0.3.0` · 在 **DSH 0.2.2**（`0.2.2-rc.3`、
-`0.2.2-rc.5` 桌面版）上实测 · 内置 `@kyf-eng/dsh-threads@0.2.0`（MIT，钉 fork `469f32c`）· 界面中英双语 ·
-`npm test` 131 项全绿
+**简体中文** · [English](README.en.md)
 
-*截图取自真实界面；项目名称、本机路径已模糊处理，对话内容已隐去。*
+</div>
 
-![项目列表与「⋮」菜单，右侧是项目看板](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/projects-board.png)
+![项目看板：左侧项目列表，右侧当前项目卡、目标、文件夹与讨论串](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/board.png)
 
-*左侧：项目列表与「⋮」菜单（取消置顶 / 通知 / 重命名 / 设置 / 归档 / 删除；项目名已模糊，只留图标、置顶星与线程数）。
-右侧：项目看板**顶部**——项目约定提示条、当前项目卡（20 个讨论串 / 23 个任务 / 最近活动）、项目目标，
-以及 `文件夹 · 2 个` / 名称·图标 / 使用情况 / 归档、辅助文件夹与讨论串列表。*
+<sub>真实界面截图（演示数据）：左侧项目列表，中间是主对话，右侧是项目看板。</sub>
 
-![项目设置「环境」页与讨论串页签](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/threads-settings.png)
+## 为什么用它
 
-*项目设置「环境」页：主文件夹、辅助目录与「管理文件夹…」；右侧是讨论串页签。路径与对话内容已隐去。*
+DSH 很能干活，但项目一多，「哪个讨论串在跑、哪个在等我、这项目花了多少 token」就散在各处。
+这个插件在右侧栏加一个 **「项目看板」** 页签，把它们收拢成一页：
 
-## 已内置上游：不用装两个
+- 🗂 **项目看板，一屏三态**：当前项目置顶，目标、文件夹、讨论串、任务就在卡片里；其他项目按最近活动排在下面，点开才展开。
+- 🧵 **讨论串开箱即用**：已内置 [`@kyf-eng/dsh-threads`](https://github.com/Kyf-eng/dsh-threads)（MIT），**不用再装第二个包**。
+- ✅ **回报自动变任务**：每个讨论串的 `thread_report` 汇总成看板任务；真的需要你拍板的，收进顶部「等待您处理」。
+- 📊 **按讨论串看 token 用量**：未命中输入 / 输出 / 缓存读 / 缓存写四桶 + 占本项目的百分比，一眼看出谁最费。
+- 🧹 **闲置自动收尾**：已完成的讨论串超过 N 天（默认 3，1–30 可调）没动静就自动移入「已解决」；来新消息自动退回。
+- 📁 **一个项目，多个文件夹**：挂最多 8 个辅助目录（系统原生选择器），自动登记为会话的沙箱可写根。
+- 🧠 **上下文自动注入**：项目目标、项目约定、看板快照和最近进展，每个新讨论串第一步就带上，不重复劳动。
+- 🌐 **中英双语、设置在面板里改**：跟随 DSH 语言实时切换，也可锁定一种。
 
-**本包已内置 `@kyf-eng/dsh-threads` 0.2.0（MIT，作者 fky）——讨论串、项目、任务、侧栏讨论串列表都在包里，
-你不需要再单独安装上游。**
+## 安装
 
-- **只装这一个包就是完整体验**：项目 / 讨论串 / 任务 / 看板 / 知识库 / 文件夹，一次装齐。
+需要 DeepSeek Harness `>=0.2.1-rc.2 <0.3.0`（在 DSH 0.2.2 桌面版上实测）。
+
+- **桌面 App**：**设置 → 插件 → 市场**，搜 `dsh-claude-project-ui` 安装，然后**完全退出 DSH 再启动**。
+- **`web` / `tui` / 自建 profile**：
+
+  ```sh
+  dsh plugin --profile web add dsh-claude-project-ui
+  ```
+
+装好后右侧栏会多出「项目看板」页签，会话头部也有「▤ 项目看板」按钮。离线手工安装、卸载与回滚见下方[安装细节](#安装细节)。
+
+## 快速开始
+
+```text
+/hub status        我在哪个项目、多少知识 / 任务
+/hub note 发布前必须跑 node test/harness.mjs
+/hub add 发布清单 | 1) 跑测试 2) npm pack 3) gh release
+/hub brief         粘进 thread_open.task 的项目简报
+```
+
+右侧栏「项目看板」里就能看到刚加的任务和讨论串状态；开新讨论串时，它第一步就带上项目说明、看板快照和最近进展。
+
+![主对话开出讨论串，回报回到主对话，右侧是讨论串面板](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/threads.png)
+
+<sub>在主对话里一句话开讨论串，它在后台干活，回报自动回到主对话和看板；⋮ 菜单可置顶、重命名、设置、归档。</sub>
+
+![项目设置「通用」页：目标、目标生效与自动已解决天数](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/settings-auto-resolve.png)
+
+<sub>项目设置：通用 / 记忆 / 环境 / 使用情况。「自动已解决」天数在这里调。</sub>
+
+## 一个包，不用装两个
+
+本包内含 `@kyf-eng/dsh-threads` 0.2.0（MIT，作者 fky）：讨论串、项目、任务、侧栏讨论串列表都在包里。
+
+| 你的情况 | 谁提供讨论串 | 看板怎么表现 |
+|---|---|---|
+| 只装本插件（绝大多数人） | 本包内置的那份 | 正常，无提示 |
+| 装了上游但没启用 | 本包内置的那份 | 正常，无提示 |
+| 本插件 + 启用上游 | 两个都挂，存储域被一方占住 | 顶部提示「两个会冲突」+「停用它」按钮（由你点，绝不自动停用别人的插件） |
+| 想用上游原版 | 上游 | 停用本插件即可 |
+
+数据始终是同一份（`~/.dsh/storages/dsh_threads.json`），切换、停用、卸载都不丢项目与讨论串。
+
+<details>
+<summary><b>两个都启用时会怎样，以及为什么能塞进一个包</b></summary>
+
 - **如果你之前装过上游**：两个同时启用会抢同一个 `dsh_threads` 存储域。本插件**不会**自动停用别人的插件，
   而是在看板顶部给一条提示「检测到官方 dsh-threads 也在运行，两个会冲突。停用它」，按钮由你点
   （走 DSH 的 `pluginManager.setBundleEnabled`），成功后提示「已停用，重启 DSH 生效」。
@@ -40,16 +91,11 @@
   旁边就是同一个「停用它」按钮。宿主的日志里有一行可读原因。
 - **上游装了但没在 `dsh.profile.bundles` 里**（= 没启用）：用内置这份，看板不提示、不弹窗。
 
-| 你的情况 | 谁提供讨论串 | 看板怎么表现 |
-|---|---|---|
-| 只装本插件（绝大多数人） | 本包内置的那份 | 正常，无提示 |
-| 装了上游但没启用 | 本包内置的那份 | 正常，无提示 |
-| 本插件 + 启用上游 | 两个都挂，域被一方占住 | 顶部提示「两个会冲突」+「停用它」按钮 |
-| 想用上游原版 | 上游 | 停用本插件即可（数据同一份） |
-
 **为什么能塞进一个包**：DSH 一个包只能有一个 client 入口（`exports["./client"]`），所以上游的浏览器半边
 被内联进本包唯一的 bundle，宿主半边由我们在自己的插件作用域里挂载。技术原因与文件:行证据见
 [`docs/vendoring-feasibility.md`](docs/vendoring-feasibility.md)。
+
+</details>
 
 ## 与上游 `@kyf-eng/dsh-threads` 的对比
 
@@ -69,11 +115,12 @@
 | 与上游同开时的行为 | 无感知：两个包都申请 `dsh_threads` 存储域，谁先打开谁占，另一个读不到 | 看板顶部提示「检测到官方 dsh-threads 也在运行」+「停用它」（走 `setBundleEnabled`）；被占域也不白屏，给同一个按钮；绝不自动停用别人的插件 |
 | 安装方式 | 自己装 `@kyf-eng/dsh-threads`（npm 0.2.0 / fork tag `v0.2.0-baseline`） | 一个包：内置 0.2.0（MIT，钉 `469f32c`，12 处内联补丁 + 3 处侧栏修补），不用另装 |
 
-## 功能
+## 功能详解
 
-按界面分区列出，每条一句。
+按界面分区，点开看细节。
 
-### 侧栏：项目列表
+<details>
+<summary><b>侧栏：项目列表</b></summary>
 
 - **排序**：置顶的项目在前（保持宿主下发的相对顺序），其余按**最近活跃**倒序（项目与其讨论串的 `updatedAt` 取最大），时间相同或缺失时用标题兜底。
 - **折叠**：≤ 8 个项目全显示；> 8 个时只显示前 8 个 + 「展开其余 N 个」（展开后变成「收起」），折叠状态记在浏览器本地。
@@ -81,7 +128,10 @@
 - **行内状态**：每个项目左侧一枚状态图标——有讨论串在等你 / 讨论串运行中 / 主对话运行中 / 项目自己的图标（同一套**单色** id，不用 emoji）。
 - 讨论串与项目由内置的 dsh-threads 渲染，本插件只补排序（见[致谢](#致谢--credits)里的第 12 处补丁）。
 
-### 项目看板页签
+</details>
+
+<details>
+<summary><b>项目看板页签</b></summary>
 
 右侧栏的「项目看板」页签（会话头部还有「▤ 项目看板」按钮一键打开）。
 
@@ -98,7 +148,10 @@
 - **出错不白屏**：面板渲染抛错时显示「项目看板渲染失败」+ 错误文本 + 复制 / 重试，并说明宿主接口是好的。
 - 面板数据来自宿主只读接口 `POST /project-hub/board`；`tui` / headless 没有侧栏，退化成 `/hub board` 命令与 `board_list` 工具。
 
-### 项目设置：通用 / 记忆 / 环境 / 使用情况
+</details>
+
+<details>
+<summary><b>项目设置：通用 / 记忆 / 环境 / 使用情况</b></summary>
 
 讨论串行右上「⋮ → 设置」打开的是 dsh-threads 原装的项目设置面板，页签是**四个**（「环境」是本插件补的）：
 
@@ -109,20 +162,29 @@
 - 注入方式：原生对话框不暴露「打开的是哪个项目、现在在哪一页」，内嵌那份加了两个 data 属性作锚点，注入器据此把三块内容放进对应页签——不依赖看板的当前会话，也不替换任何上游控件。
 - **⋮ 菜单**：置顶 / 取消置顶、通知、**重命名**（带单色铅笔图标，打开原装面板并把光标放进它自己的名称输入框）、设置、归档 / 取消归档、删除。
 
-### 记忆页：项目约定 + 自动记忆
+</details>
+
+<details>
+<summary><b>记忆页：项目约定 + 自动记忆</b></summary>
 
 - **项目约定**：和 `kb_add`、`/hub add <标题> | <正文>` 写的是**同一份**（`knowledge.json`），所以模型工具加的也会出现在这里；保存后主对话和每个讨论串的注入立刻刷新。看板里还有一条同一入口的轻量行（「还没有项目约定 — 写一条…」/「项目约定 · N 条 — 点开编辑」），主入口在项目看板。
 - **自动记忆**：探测 `dsh-auto-memory` 装没装、启没启用，三种状态分别给「安装」/「启用」/「打开记忆」按钮（走 DSH 的插件通道与 `layout.selectPanel`；打不开就改显路径「左侧导航 → 记忆」）。
 - 如实写明它**没有独立的 DSH 设置项**：开关、条数上限、导入导出都在那个面板自己的「设置」页签里；五段用法说明默认折叠。本插件只做入口，不实现记忆。
 
-### 使用情况
+</details>
+
+<details>
+<summary><b>使用情况</b></summary>
 
 - **四桶**：未命中输入 / 输出 / 缓存读 / 缓存写（来自 DSH 的 `tokenUsage` 投影，每个会话四桶累计）。
 - **占比**：分母是**本项目全部讨论串之和**（不含主对话），每行显示「输出 · token · 占比」；数字过万用「万 / 亿」，悬停看精确值。
 - **冷会话不阻塞**：读不到用量的讨论串先显示 `—`，宿主在后台通过 DSH 的会话查询补算，结果缓存到本项目的 `usage.json`；第二次打开直接有值，面板补算期间照常可用。
 - 给不出数字就写 `—`（例如宿主没有用量投影），不编 0。
 
-### 讨论串状态与自动已解决
+</details>
+
+<details>
+<summary><b>讨论串状态与自动已解决</b></summary>
 
 - **看板顶部的「等待您处理」**：把真的在等你的东西收在同一组——待批准的请求、`needs_decision` 的讨论串回报、以及看板上状态为 `waiting` 的任务（含手动任务）。空态会说明它只收什么，不拿无关项凑数。
 - **状态词**：等待您处理 / 运行中 / 空闲 / 已解决；行内细分为进行中、启动中、空闲、受阻、待决策、失败、已停止、已解决。
@@ -130,7 +192,10 @@
 - **自动已解决**：最后一次活动超过 N 天（默认 **3**，设置里 **1–30** 可调）且最后一次回报是「完成」的线程自动移入已解决，行上标「自动」；正在运行、待决策、受阻、已解决的**一律不动**；收到新消息自动退回空闲，不需要再点一次。
 - **「设置」里的自动已解决**还带一行统计：「已自动解决 N 条（超过 M 天无活动的已完成线程）」。
 
-### 上下文注入
+</details>
+
+<details>
+<summary><b>上下文注入</b></summary>
 
 - **项目目标**：上游把目标注入主对话；本插件**只补讨论串那一段**（主对话返回空），所以一个角色的 prompt 里**只有一段目标**，不重复。
 - **项目约定**：注入主对话和**每个**讨论串。
@@ -139,7 +204,10 @@
 - **挂载目录**：每个项目会话都拿到辅助文件夹的绝对路径与沙箱语义。
 - 注入按字符截断（每段默认 700–900 字），每 10 秒与 agent 状态变化时重建快照。
 
-### 辅助文件夹与主文件夹
+</details>
+
+<details>
+<summary><b>辅助文件夹与主文件夹</b></summary>
 
 - **辅助文件夹**：一个项目最多挂 8 个（可配），存本插件自己的 `projects/<id>/folders.json`；路径落盘前 `realpath` 归一化，非目录 / 读不到 / 符号链接拼写一律拒绝。
 - **沙箱**：宿主对项目里每个存活会话登记 `registerWritableRoot`，`workspace-write` 下核心文件工具与 bash 都能写；`read-only` 不授予写权限；重启 / resume 后由 10 秒刷新循环重新登记。
@@ -150,7 +218,10 @@
 - **三个入口、同一条写入路径**：看板卡「更换…」+「辅助文件夹」、设置页逐项目一行的「项目文件夹管理」、dsh-threads 文件夹卡片里注入的「⚙ 更多文件夹⋯」——都打开同一个弹窗、走同一个 writer。设置页刻意**没有「批量改全部」**。
 - **弹窗细节**：portal 到 `document.body`（不会被面板或上游 Modal 压住）、锁 body 滚动、Esc / 点遮罩关闭、成功只提示「已保存」两秒；「浏览…」走系统原生选择器（Electron `dialog.showOpenDialog` / 宿主 `pickDirectory()`），选中只填入输入框，仍要按「添加」；没有选择器时按钮不渲染，手输路径照旧。
 
-### 知识库、任务与命令
+</details>
+
+<details>
+<summary><b>知识库、任务与命令</b></summary>
 
 | 工具 | 作用 |
 |---|---|
@@ -177,13 +248,19 @@
 
 一次粘多行也可以：每条以 `/hub` 开头就逐行执行、逐条汇报；行尾的 `→ 说明` 当注释丢掉。
 
-### 双语
+</details>
+
+<details>
+<summary><b>双语</b></summary>
 
 - 面板、弹窗、设置页、注入按钮的文案都在 `src/client.js` 的 `MESSAGES.zh` / `MESSAGES.en` 两张表里，测试会校验两侧 key 一致、没有空文案、没有「表里有但没地方用」的 key。
 - 语言来自 DSH 的 locale 服务：`ctx.locale.getLocale()` 读、`ctx.on("locale/change")` 跟随、`ctx.locale.register` 登记字典；切换后**当下重渲染**，不用刷新。也可在看板 ⚙ 里锁定中文或 English（手动选择优先，括号里显示当前应用语言）。
 - 缺 key 的回退顺序：当前语言 → 英文 → 中文 → key 本身，所以漏翻译只会退回英文，不会露出 `board.section.others` 这种原始 key。
 
-### 已修复的侧栏问题
+</details>
+
+<details>
+<summary><b>已修复的侧栏问题</b></summary>
 
 内嵌那份 dsh-threads 修了上游的两个真实缺陷：
 
@@ -191,7 +268,10 @@
 - **区块落位**：DSH 0.2.2 的侧栏滚动区是 CSS 网格，上游把区块插成面板 `<nav>` 的裸兄弟，会被放进 4px 前置轨道、塌成竖排文字盖住导航（就是「侧栏乱码」的成因）。现在优先塞进 `regionArea` 的最前面，取不到才回退到原来的位置。
 - 移动端抽屉的 `max-height:120px` **故意不动**；三条修改都带 `/* [sidebar-flow] */` 标记，`npm test` 同时钉住上游原始哈希与修补后哈希。
 
-### 兼容与冲突处理
+</details>
+
+<details>
+<summary><b>兼容与冲突处理</b></summary>
 
 - **运行环境**：DeepSeek Harness `>=0.2.1-rc.2 <0.3.0`；Web GUI（`desktop` / `web`）有侧栏，`tui` / headless 没有。
 - **内置的那份**：`@kyf-eng/dsh-threads@0.2.0`，来自 fork tag `v0.2.0-baseline` = 上游 release commit `469f32c`（逐字节核对，方法见 [`docs/dsh-threads-baseline.md`](docs/dsh-threads-baseline.md)）。
@@ -199,24 +279,7 @@
 - **不追上游**：上游以后发新版，本插件不会自动适配；要换版本按 [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md) 的「重新同步」重放 12 处内联补丁与 3 条侧栏修补。
 - **一键装上游**：只是**兜底**，默认不出现。只有「profile 清单里选了上游、但它实际没加载」（行被禁用 / 装坏）时，面板才提示并给按钮——DSH 自己跑 pnpm、写 `bundles`、失败回滚。正常用的人见不到它。
 
-## 致谢 / Credits
-
-**这里的「项目 → 讨论串 → 任务」工作流，基础来自 [`@kyf-eng/dsh-threads`](https://github.com/Kyf-eng/dsh-threads)——
-作者 fky（GitHub [Kyf-eng](https://github.com/Kyf-eng)，npm 维护者 `kyf-eng`），以 MIT 许可发布
-（`Copyright (c) 2026 fky`）。这是社区插件的再分发，不是我们原创。** 没有它，这个看板根本无从谈起。
-
-**从 0.5.1 起，本包内含它的代码**（真实的重分发，不是客套）：
-
-- 来源：fork tag [`v0.2.0-baseline`](https://github.com/lanechenhku/dsh-threads/releases/tag/v0.2.0-baseline) =
-  上游 release commit `469f32c3de8ccce61f88acdb527e5e0131c2ddd1` = npm `@kyf-eng/dsh-threads@0.2.0`；
-- 许可：MIT，`Copyright (c) 2026 fky`，原文逐字节保存在 [`vendor/dsh-threads/LICENSE`](vendor/dsh-threads/LICENSE)；
-- 逐文件 sha256、本地修改前后的哈希、以及**我们对它做的全部改动**（12 处内联补丁 + 3 条侧栏修补）都在
-  [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md)，第三方声明在 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；
-- 我们改了什么（摘要）：让「等待您处理」真的收到 `needs_decision` 与 `waiting` 任务、诚实空态、⋮ 菜单加「重命名」、
-  设置页加「环境」页签、给注入器两个 data 锚点、保存后立刻重建注入文本、侧栏项目排序走本插件口径、
-  以及侧栏「项目」区块的限高 / 落位修复；
-- 本项目在它之上补的是：项目看板（一屏三态）、多辅助文件夹挂载、上下文简报与知识库、回报自动汇总成任务、
-  中英双语与面板内设置——是**在其之上补**，不是重写。
+</details>
 
 ## 隐私与数据
 
@@ -229,7 +292,7 @@
 - **一个诚实的边界**：`dsh_threads.json` 是**全局**的、不随 profile 隔离，所以本机所有项目的名称 / 路径 / 讨论串标题
   在这个插件进程里都可见（看板本来就要把它们铺出来）。介意就用不同的 `DSH_HOME` 分开跑。
 
-## 安装
+## 安装细节
 
 需要 DeepSeek Harness 0.2.1-rc.2 到 0.3.0。
 
@@ -275,20 +338,12 @@ dsh plugin --profile web add dsh-claude-project-ui
   需要另装 `@kyf-eng/dsh-threads`（钉版命令见 CHANGELOG 的 0.5.0 段）。
 - **不想用内置那份**：停用本插件、启用上游即可，数据同一份。
 
-## 快速开始（3 步）
+## 参考
 
-装好并**完全退出 DSH 再启动**之后：
+配置项、数据位置、已知限制与开发说明。
 
-```text
-/hub status        我在哪个项目、多少知识 / 任务
-/hub note 发布前必须跑 node test/harness.mjs
-/hub add 发布清单 | 1) 跑测试 2) npm pack 3) gh release
-/hub brief         粘进 thread_open.task 的项目简报
-```
-
-右侧栏「项目看板」里应该能看到刚加的任务和讨论串状态；开新讨论串时它第一步就带上项目说明、看板快照和最近进展。
-
-## 配置
+<details>
+<summary><b>配置</b></summary>
 
 在 profile 的 `cordis.patch.yml` 里覆盖：
 
@@ -333,7 +388,10 @@ dsh plugin --profile web add dsh-claude-project-ui
 | `hideResolvedThreads` | `true` | **初始值**：⚙ 里「显示已解决 / 已归档的讨论串」；设置文件一旦存在以它为准 |
 | `autoConvergeReports` | `true` | **初始值**：⚙ 里「自动把讨论串回报汇总成任务」 |
 
-## 数据
+</details>
+
+<details>
+<summary><b>数据</b></summary>
 
 ```
 ~/.dsh/project-hub/settings.json          看板设置（语言 / 隐藏 / 汇总 / 卡片 / 排序 / 自动已解决天数）
@@ -350,7 +408,10 @@ dsh plugin --profile web add dsh-claude-project-ui
 切换主文件夹不改这里，而是改 `~/.dsh/storages/dsh_threads.json` 与 `~/.dsh/storages/workspace.json`
 （写前各留一份 `*.bak-mainfolder-<时间戳>`）。
 
-## 已知限制
+</details>
+
+<details>
+<summary><b>已知限制</b></summary>
 
 - 只读识别 dsh-threads 的存储文件；它的存储格式若改变，项目识别会失效（静默降级为「不注入」，不报错）。
 - 内置的那份是**钉版**：不追上游新版；上游发新版要先重放补丁（见 VENDORED.md）。
@@ -365,7 +426,10 @@ dsh plugin --profile web add dsh-claude-project-ui
 - 看板默认隐藏已解决 / 已归档的讨论串（⚙ 里可打开）；一次性看全部用 `board_list all=true` 或 `/hub board --all`。
 - ⚙ 的「项目文件夹管理…」不跳转设置页（DSH 没有公开「打开设置页某个分节」的客户端 API），它在同一个面板里渲染同一个管理组件，逐行修改、没有批量。
 
-## 开发（本仓库）
+</details>
+
+<details>
+<summary><b>开发（本仓库）</b></summary>
 
 本仓库**没有编译步骤**：`exports` 直接指向 `src/`，浏览器半边就是手写的 `src/client.js`。
 唯一由脚本生成的是它里面那段内嵌的上游代码。
@@ -384,9 +448,33 @@ node test/spec-check.mjs  # 工具定义 vs 宿主 DSL
 
 验收记录（2026-11-18 与 2026-12-01，本机 `desktop` profile、隔离 profile 实测）见 [`CHANGELOG.md`](CHANGELOG.md) 的对应版本段。
 
-## 与 Team 模式的关系
+</details>
+
+<details>
+<summary><b>与 Team 模式的关系</b></summary>
 
 Team 模式的任务板属于**单个会话的 subagent 树**；本插件的看板属于**一个 dsh-threads 项目**（主对话 + 它的所有讨论串）。两者互补，不会互相写入。
+
+</details>
+
+## 致谢 / Credits
+
+**这里的「项目 → 讨论串 → 任务」工作流，基础来自 [`@kyf-eng/dsh-threads`](https://github.com/Kyf-eng/dsh-threads)——
+作者 fky（GitHub [Kyf-eng](https://github.com/Kyf-eng)，npm 维护者 `kyf-eng`），以 MIT 许可发布
+（`Copyright (c) 2026 fky`）。这是社区插件的再分发，不是我们原创。** 没有它，这个看板根本无从谈起。
+
+**从 0.5.1 起，本包内含它的代码**（真实的重分发，不是客套）：
+
+- 来源：fork tag [`v0.2.0-baseline`](https://github.com/lanechenhku/dsh-threads/releases/tag/v0.2.0-baseline) =
+  上游 release commit `469f32c3de8ccce61f88acdb527e5e0131c2ddd1` = npm `@kyf-eng/dsh-threads@0.2.0`；
+- 许可：MIT，`Copyright (c) 2026 fky`，原文逐字节保存在 [`vendor/dsh-threads/LICENSE`](vendor/dsh-threads/LICENSE)；
+- 逐文件 sha256、本地修改前后的哈希、以及**我们对它做的全部改动**（12 处内联补丁 + 3 条侧栏修补）都在
+  [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md)，第三方声明在 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；
+- 我们改了什么（摘要）：让「等待您处理」真的收到 `needs_decision` 与 `waiting` 任务、诚实空态、⋮ 菜单加「重命名」、
+  设置页加「环境」页签、给注入器两个 data 锚点、保存后立刻重建注入文本、侧栏项目排序走本插件口径、
+  以及侧栏「项目」区块的限高 / 落位修复；
+- 本项目在它之上补的是：项目看板（一屏三态）、多辅助文件夹挂载、上下文简报与知识库、回报自动汇总成任务、
+  中英双语与面板内设置——是**在其之上补**，不是重写。
 
 ## License
 
@@ -398,22 +486,3 @@ MIT（见 [LICENSE](LICENSE)）。内置的 `@kyf-eng/dsh-threads` 也是 MIT（
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — 第三方声明与改动清单
 - [vendor/dsh-threads/VENDORED.md](vendor/dsh-threads/VENDORED.md) — 内嵌来源、哈希、12 处补丁、重新同步步骤
 - [docs/](docs/) — 可行性验证与决策记录（文件夹、原生选择器、内嵌、两装并存）
-
-<a id="english"></a>
-
-## English
-
-**Claude Projects-style project UI, all in one package — and better than the one from A.**
-One "Project board" tab in the right sidebar lays projects, threads and tasks out on a single page:
-the current project pinned on top, the rest by recent activity; a project can mount several extra
-folders (OS folder chooser), each thread's report rolls up into a board task, and the project goal
-and conventions are injected into the main conversation and every thread. Bilingual panel.
-
-- **The thread half is built in.** This package ships `@kyf-eng/dsh-threads` 0.2.0 (MIT, by fky), so
-  **there is no second package to install**. If you already enabled the upstream plugin, both try to own the
-  `dsh_threads` storage domain; the board shows a banner with a **Disable it** button — we never disable
-  another plugin for you. Both tiers read the same data file, so nothing is lost either way.
-- Status: `v0.5.1`, DeepSeek Harness `>=0.2.1-rc.2 <0.3.0`, verified on DSH 0.2.2 (`0.2.2-rc.3`,
-  `0.2.2-rc.5` desktop), MIT.
-
-Full English README: **[README.en.md](README.en.md)**.
