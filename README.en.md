@@ -16,9 +16,9 @@ Projects, threads, tasks and token usage on one sidebar board.
 
 </div>
 
-![Project board: the project list on the left; the current project card, goal, folders and threads on the right](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/projects-board.png)
+![Project board: the project list on the left; the current project card, goal, folders and threads on the right](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/board.png)
 
-<sub>Screenshot from the real UI; project names and local paths are blurred, conversation text removed.</sub>
+<sub>Real UI with demo data: the project list on the left, the main conversation in the middle, the Project board on the right.</sub>
 
 ## Why
 
@@ -61,9 +61,13 @@ Offline install, uninstall and rollback: see [Install details](#install-details)
 The board shows the new task and every thread's state; a new thread starts with the project notes, the board
 snapshot and recent progress already in context.
 
-![Project settings · Environment: main folder, extra folders and "Manage folders…"](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/threads-settings.png)
+![The main conversation opens a thread; its report comes back; the Threads panel on the right](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/threads.png)
 
-<sub>Project settings get a fourth tab, Environment: the main folder, extra folders and "Manage folders…".</sub>
+<sub>Open a thread in one sentence; it works in the background and its report comes back to the main conversation and the board. The ⋮ menu pins, renames, opens settings, archives.</sub>
+
+![Project settings · General: goal, goal status and auto-resolve days](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/settings-auto-resolve.png)
+
+<sub>Project settings: General / Memory / Environment / Usage. Auto-resolve days live here.</sub>
 
 ## One package, not two
 

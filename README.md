@@ -16,9 +16,9 @@
 
 </div>
 
-![项目看板：左侧项目列表，右侧当前项目卡、目标、文件夹与讨论串](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/projects-board.png)
+![项目看板：左侧项目列表，右侧当前项目卡、目标、文件夹与讨论串](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/board.png)
 
-<sub>真实界面截图；项目名与本机路径已模糊，对话内容已隐去。</sub>
+<sub>真实界面截图（演示数据）：左侧项目列表，中间是主对话，右侧是项目看板。</sub>
 
 ## 为什么用它
 
@@ -58,9 +58,13 @@ DSH 很能干活，但项目一多，「哪个讨论串在跑、哪个在等我�
 
 右侧栏「项目看板」里就能看到刚加的任务和讨论串状态；开新讨论串时，它第一步就带上项目说明、看板快照和最近进展。
 
-![项目设置「环境」页：主文件夹、辅助目录与「管理文件夹…」](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/threads-settings.png)
+![主对话开出讨论串，回报回到主对话，右侧是讨论串面板](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/threads.png)
 
-<sub>项目设置多了一个「环境」页签：主文件夹、辅助目录、「管理文件夹…」都在这里。</sub>
+<sub>在主对话里一句话开讨论串，它在后台干活，回报自动回到主对话和看板；⋮ 菜单可置顶、重命名、设置、归档。</sub>
+
+![项目设置「通用」页：目标、目标生效与自动已解决天数](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/settings-auto-resolve.png)
+
+<sub>项目设置：通用 / 记忆 / 环境 / 使用情况。「自动已解决」天数在这里调。</sub>
 
 ## 一个包，不用装两个
 
