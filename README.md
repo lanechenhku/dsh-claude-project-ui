@@ -2,7 +2,7 @@
 
 **简体中文** · [English](#english) · [完整英文版 README.en.md](README.en.md)
 
-> **Claude Projects 式的项目界面，一个包搞定。**
+> **Claude Projects 式的项目界面，一个包搞定。而且比A社的更好。**
 
 侧栏一个「项目看板」页签，把 **项目 · 讨论串 · 任务** 铺在同一屏：当前项目置顶，其余按最近活动排序，
 点开一个项目，它名下的讨论串与任务就展开在下面。每个项目还能挂**多个辅助文件夹**（macOS 走系统原生
@@ -13,23 +13,17 @@
 `0.2.2-rc.5` 桌面版）上实测 · 内置 `@kyf-eng/dsh-threads@0.2.0`（MIT，钉 fork `469f32c`）· 界面中英双语 ·
 `npm test` 131 项全绿
 
-*截图取自真实界面；项目名称、本机路径已模糊处理。*
+*截图取自真实界面；项目名称、本机路径已模糊处理，对话内容已隐去。*
 
-![项目看板](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/board.png)
+![项目列表与「⋮」菜单，右侧是项目看板](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/projects-board.png)
 
-*项目看板：当前项目卡（18 个讨论串 / 21 个任务 / 最近活动）、项目目标、`文件夹 · N 个`、辅助文件夹与讨论串状态都在一屏。*
+*左侧：项目列表与「⋮」菜单（取消置顶 / 通知 / 重命名 / 设置 / 归档 / 删除；项目名已模糊，只留图标、置顶星与线程数）。
+右侧：项目看板**顶部**——项目约定提示条、当前项目卡（20 个讨论串 / 23 个任务 / 最近活动）、项目目标，
+以及 `文件夹 · 2 个` / 名称·图标 / 使用情况 / 归档、辅助文件夹与讨论串列表。*
 
-![侧栏项目列表与「⋮」菜单](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/sidebar-menu.png)
+![项目设置「环境」页与讨论串页签](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/threads-settings.png)
 
-*侧栏项目列表与「⋮」菜单：取消置顶 / 通知 / 重命名 / 设置 / 归档 / 删除；列表里只看得到图标、置顶星与线程数。*
-
-![项目设置 · 通用](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/settings-general.png)
-
-*项目设置 · 通用：名称和图标、目标、目标生效说明，以及**自动已解决**（默认 3 天，1–30 可调）。*
-
-![项目设置 · 记忆](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/settings-memory.png)
-
-*项目设置 · 记忆：项目说明、项目约定（与 `kb_add` 写的是同一份知识库）与「自动记忆」入口。*
+*项目设置「环境」页：主文件夹、辅助目录与「管理文件夹…」；右侧是讨论串页签。路径与对话内容已隐去。*
 
 ## 已内置上游：不用装两个
 
@@ -56,6 +50,24 @@
 **为什么能塞进一个包**：DSH 一个包只能有一个 client 入口（`exports["./client"]`），所以上游的浏览器半边
 被内联进本包唯一的 bundle，宿主半边由我们在自己的插件作用域里挂载。技术原因与文件:行证据见
 [`docs/vendoring-feasibility.md`](docs/vendoring-feasibility.md)。
+
+## 与上游 `@kyf-eng/dsh-threads` 的对比
+
+**本包内置了上游，两者不是二选一。** 左边是上游 0.2.0（原版）的行为，右边是本包 0.5.1（内置的那份 + 本插件）。
+右边每一条都是在上游之上加或改的；能力本身就是上游的，右边写明是同一套。
+
+| 能力 | 上游 `@kyf-eng/dsh-threads` 0.2.0 | 本包 `dsh-claude-project-ui` 0.5.1 |
+|---|---|---|
+| 项目看板页签 | —（右侧只有「讨论串」面板） | ✅ 侧栏「项目看板」一屏铺开：当前项目卡、目标、文件夹、讨论串、任务、其他项目；与 `/hub board`、`board_list` 同一份数据 |
+| 侧栏排序 | 置顶在前，其余按最近活动倒序；置顶也参与重排，时间相同返回 0（靠输入顺序） | 置顶保持宿主下发的相对顺序，其余按最近活动倒序，平局用标题→id 兜底（与看板 `activity` 同口径） |
+| 折叠规则 | 8 个 +「展开其余 N 个」，整块可收起，状态记在浏览器本地；但「项目」区块整体限高 42%、列表内层自滚，侧栏滚轮不转发给它——项目一多，42% 以下既看不到也滚不到 | 同一套 8 个 + 展开 / 收起；去掉 42% 限高、列表改 `overflow:visible`，整块随侧栏滚动；0.2.2 的侧栏网格里落进 `regionArea`（不再塌进 4px 轨道） |
+| 项目设置页签 | 通用 / 记忆 / 使用情况（3 个） | 通用 / 记忆 / 环境 / 使用情况（4 个；「环境」放主文件夹与辅助目录，是本包补的） |
+| 自动记忆接入 | — | 探测 `dsh-auto-memory`：未装给「安装」、未启用给「启用」、已装给「打开记忆」；只做入口，不实现记忆 |
+| 使用情况统计 | 会话表：输入 / 输出两列 + 总计 | 同一张表之上再补「按讨论串」面板：未命中输入 / 输出 / 缓存读 / 缓存写 + 占本项目全部讨论串的百分比；冷会话后台补算，读不到写 `—` |
+| 自动已解决 | — | 最后活动超过 N 天（默认 3，1–30 可调）且最后一次回报是 `done` → 移入已解决并标「自动」；运行 / 待决策 / 受阻 / 已解决一律不动，新消息自动退回 |
+| 目标注入范围 | 只进主对话的系统提示 | 主对话仍由上游注入；本包只补讨论串那一段，一个 prompt 里只有一份目标 |
+| 与上游同开时的行为 | 无感知：两个包都申请 `dsh_threads` 存储域，谁先打开谁占，另一个读不到 | 看板顶部提示「检测到官方 dsh-threads 也在运行」+「停用它」（走 `setBundleEnabled`）；被占域也不白屏，给同一个按钮；绝不自动停用别人的插件 |
+| 安装方式 | 自己装 `@kyf-eng/dsh-threads`（npm 0.2.0 / fork tag `v0.2.0-baseline`） | 一个包：内置 0.2.0（MIT，钉 `469f32c`，12 处内联补丁 + 3 处侧栏修补），不用另装 |
 
 ## 功能
 
@@ -88,7 +100,7 @@
 
 ### 项目设置：通用 / 记忆 / 环境 / 使用情况
 
-讨论串行右上「⋮ → 设置」打开的是 dsh-threads 原装的项目设置面板，页签是**四个**（「环境」是本插件补的：
+讨论串行右上「⋮ → 设置」打开的是 dsh-threads 原装的项目设置面板，页签是**四个**（「环境」是本插件补的）：
 
 - **通用**：名称 / 图标、目标、项目说明（上游原装控件），以及本插件加的**自动已解决**（见下节）与一行**目标生效状态**——如实写明主对话的目标由 dsh-threads 注入、讨论串那几份由本插件补。
 - **记忆**：上游的项目指令之后是**项目约定**（每条可删，底部输入框 +「添加」；一条都没有时给三条示例，点一下填进输入框），再下面是**自动记忆**（见下条）。
@@ -391,7 +403,7 @@ MIT（见 [LICENSE](LICENSE)）。内置的 `@kyf-eng/dsh-threads` 也是 MIT（
 
 ## English
 
-**The Claude-Projects-style project UI for DeepSeek Harness — in one package.**
+**Claude Projects-style project UI, all in one package — and better than the one from A.**
 One "Project board" tab in the right sidebar lays projects, threads and tasks out on a single page:
 the current project pinned on top, the rest by recent activity; a project can mount several extra
 folders (OS folder chooser), each thread's report rolls up into a board task, and the project goal

@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.md)
 
-> **The Claude-Projects-style project UI for DeepSeek Harness — in one package.**
+> **Claude Projects-style project UI, all in one package — and better than the one from A.**
 
 One "Project board" tab in the right sidebar lays **projects · threads · tasks** out on a single page:
 the current project pinned on top, the rest by recent activity, and each project's threads and tasks
@@ -14,26 +14,19 @@ into the main conversation and every thread. Bilingual panel; settings live in t
 `0.2.2-rc.5` desktop) · ships `@kyf-eng/dsh-threads@0.2.0` (MIT, pinned to fork `469f32c`) · bilingual UI ·
 `npm test` passes 131 checks
 
-*Screenshots from the real UI; project names and local paths are blurred.*
+*Screenshots from the real UI; project names and local paths are blurred and the conversation area is cleared.*
 
-![Project board](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/board.png)
+![Project list and the ⋮ menu, with the board on the right](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/projects-board.png)
 
-*The board: current project card (18 threads / 21 tasks / last activity), the project goal, `folder · N`,
-mounted folders and thread states, all on one page.*
+*Left: the project list and the ⋮ menu (unpin / notifications / rename / settings / archive / delete; project names
+blurred, only the icon, the pin star and the thread count remain). Right: the **top** of the Project board — the
+project-conventions banner, the current project card (20 threads / 23 tasks / last activity), the project goal,
+`Folder · 2` / Name · icon / Usage / Archive, the extra folders and the thread list.*
 
-![Sidebar project list and the ⋮ menu](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/sidebar-menu.png)
+![Project settings · Environment, with the Threads tab](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/threads-settings.png)
 
-*The sidebar project list and the ⋮ menu: unpin / notifications / rename / settings / archive / delete;
-rows show only the icon, the pin star and the thread count.*
-
-![Project settings · General](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/settings-general.png)
-
-*Project settings · General: name and icon, goal, the goal-wiring note, and **auto-resolve** (3 days by default, 1–30).*
-
-![Project settings · Memory](https://raw.githubusercontent.com/lanechenhku/dsh-claude-project-ui/main/docs/media/settings-memory.png)
-
-*Project settings · Memory: project instructions, project conventions (the same knowledge base `kb_add` writes)
-and the auto-memory entry point.*
+*Project settings · Environment: the main folder, the extra folders and "Manage folders…"; the Threads tab sits on
+the right. Paths and conversation text have been removed.*
 
 ## The thread half is built in — no second package
 
@@ -53,6 +46,25 @@ thread list are inside; you do not install the upstream plugin separately.**
 **How one package can carry both halves**: a DSH package has exactly one client entry (`exports["./client"]`),
 so upstream's browser half is inlined into our single bundle, and its host half is mounted in our own plugin
 scope. Evidence: [`docs/vendoring-feasibility.md`](docs/vendoring-feasibility.md).
+
+## Compared with upstream `@kyf-eng/dsh-threads`
+
+**Upstream is built into this package — the two are not an either/or choice.** The left column is upstream
+0.2.0 as published; the right column is this package 0.5.1 (the bundled copy plus this plugin). Everything on
+the right is added or changed on top of upstream; where the capability itself is upstream's, the row says so.
+
+| Capability | Upstream `@kyf-eng/dsh-threads` 0.2.0 | This package `dsh-claude-project-ui` 0.5.1 |
+|---|---|---|
+| Project board tab | — (only a Threads panel on the right) | ✅ one sidebar board: current project card, goal, folders, threads, tasks, other projects; the same data as `/hub board` and `board_list` |
+| Sidebar order | pinned first, the rest by recent activity; pinned rows are re-sorted too, and ties return 0 (input order) | pinned keep the host's relative order, the rest by recent activity, ties broken by title→id (the board's own `activity` rule) |
+| Collapse | 8 rows + "Show N more"; the section collapses; state kept in the browser — but the section is capped at 42% and the list scrolls itself, and the sidebar wheel is not forwarded to it, so rows below 42% are neither visible nor reachable | the same 8 + show more / show less; the 42% cap is gone and the list is `overflow:visible`, so it scrolls with the column; placed into `regionArea` on 0.2.2's sidebar grid (no more 4px-track collapse) |
+| Settings tabs | General / Memory / Usage (3) | General / Memory / Environment / Usage (4; Environment holds the main folder and the extra folders) |
+| Auto-memory entry | — | detects `dsh-auto-memory`: Install / Enable / Open memory; an entry point only, it never implements memory |
+| Usage | session table: input / output + a total | the same table plus a per-thread panel: uncached input / output / cache read / cache write + share of all threads of the project; cold sessions are filled in the background, an unreadable value shows `—` |
+| Auto-resolve | — | last activity older than N days (3 by default, 1–30) and the last report `done` → moved to resolved and marked auto; running / waiting / blocked / resolved are never touched, and a new message reopens it |
+| Goal injection | the main conversation only | upstream still injects it into the main conversation; this package fills only the thread side, so one prompt carries one goal |
+| Both enabled | no detection: both packages ask for the `dsh_threads` storage domain, whoever opens first owns it | a banner at the top of the board plus a **Disable it** button (`setBundleEnabled`); a held domain shows the same button instead of a blank panel; it never disables another plugin automatically |
+| Install | install `@kyf-eng/dsh-threads` yourself (npm 0.2.0 / fork tag `v0.2.0-baseline`) | one package: 0.2.0 built in (MIT, pinned `469f32c`, 12 inline patches + 3 sidebar fixes), no second install |
 
 ## Features
 
