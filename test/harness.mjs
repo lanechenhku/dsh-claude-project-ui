@@ -1013,6 +1013,50 @@ check("board snapshot carries activity, workspaces and the asking session's proj
   assert.equal(JSON.parse(res.text).currentProjectId, null);
 });
 
+check("board snapshot: the rows carry id / at / reportStatus, not just labels", async () => {
+  // Auto-resolve is decided in the browser half (autoResolveDue), but every field
+  // it reads comes from this route. 0.5.1 replaced boardView's rows with a
+  // five-field projection and dropped exactly those three, so the panel's first
+  // guard (`typeof thread.id !== "string"`) returned false for every row and the
+  // feature never fired once. The judgement itself is pinned in client-checks.mjs;
+  // this check pins the wire the judgement depends on.
+  const route = routes.get("/project-hub/board");
+  assert.ok(route, "board route not registered");
+  const res = fakeResponse();
+  await route.handler(fakeRequest({}, {}), res);
+  assert.equal(res.status, 200);
+  const snapshot = JSON.parse(res.text);
+  const project = snapshot.projects.find((entry) => entry.id === "project-1");
+  assert.ok(project, "project-1 missing from the snapshot");
+  const idle = project.threads.find((thread) => thread.n === 1);
+  const running = project.threads.find((thread) => thread.n === 2);
+  assert.ok(idle && running, "the fixture's two threads are missing");
+
+  // The idle row is the one auto-resolve acts on: it needs all three scalars.
+  assert.equal(idle.id, "session-t1");
+  assert.equal(idle.at, "2026-11-18T00:10:00.000Z", "at is missing: the age cannot be judged");
+  assert.equal(idle.reportStatus, "done", "reportStatus is missing: only a clean finish may resolve");
+  // The row that must stay open has to say why on the wire: a decision report
+  // (the code becomes "waiting", which the skip list honours) and its id, so a
+  // future pass can never mistake it for a finished one.
+  assert.equal(running.id, "session-t2");
+  assert.equal(running.reportStatus, "needs_decision");
+  assert.equal(running.code, "waiting");
+  // The label stays for display and is never the value the decision reads.
+  assert.equal(typeof idle.state, "string");
+  assert.notEqual(idle.state, idle.code, "state and code must stay distinguishable");
+  // No invented values: a thread without a timestamp/status reads as null.
+  for (const thread of project.threads) {
+    assert.equal(typeof thread.id, "string");
+    assert.ok(thread.at === null || typeof thread.at === "string", "at must be a string or null");
+    assert.ok(thread.reportStatus === null || typeof thread.reportStatus === "string", "reportStatus must be a string or null");
+    assert.equal(typeof thread.code, "string");
+  }
+  // The payload must stay small: these are scalars, never whole thread records.
+  assert.ok(!Object.hasOwn(idle, "lastReport"), "the route leaked a whole lastReport object");
+  assert.ok(!Object.hasOwn(idle, "worktree"), "the route leaked a whole worktree object");
+});
+
 await acheck("threads probe: two independent signals, either one is enough", async () => {
   const { probeThreads, threadsCapability, THREADS_DOMAIN } = await import("../src/threads-probe.js");
   const domainOnly = { get: (name) => (name === THREADS_DOMAIN ? { table: () => undefined } : undefined) };

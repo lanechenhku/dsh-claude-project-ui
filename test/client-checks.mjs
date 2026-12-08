@@ -617,7 +617,7 @@ export async function runClientChecks(check, clientPath) {
     const DAY = 24 * 60 * 60 * 1000;
     const now = Date.parse("2026-12-01T00:00:00.000Z");
     const at = (days) => new Date(now - days * DAY).toISOString();
-    const thread = (extra) => ({ id: "t-" + (extra.n ?? 1), n: extra.n ?? 1, title: "T", state: "idle", reportStatus: "done", at: at(3), ...extra });
+    const thread = (extra) => ({ id: "t-" + (extra.n ?? 1), n: extra.n ?? 1, title: "T", state: "空闲", code: "idle", reportStatus: "done", at: at(3), ...extra });
     // Boundary: exactly 3 days is due, 2 days 23h is not.
     if (autoResolveDue(thread({}), now, 3, {}) !== true) throw new Error("exactly N days must be due");
     if (autoResolveDue(thread({ at: new Date(now - 3 * DAY + 3600000).toISOString() }), now, 3, {}) !== false) {
@@ -627,9 +627,18 @@ export async function runClientChecks(check, clientPath) {
     for (const reportStatus of ["needs_decision", "blocked", "failed", null]) {
       if (autoResolveDue(thread({ reportStatus }), now, 3, {}) !== false) throw new Error("a " + reportStatus + " report was auto-resolved");
     }
-    for (const state of ["running", "queued", "waiting", "resolved"]) {
-      if (autoResolveDue(thread({ state }), now, 3, {}) !== false) throw new Error("a " + state + " thread was auto-resolved");
+    // The decision reads `code` (an English code from threadStateCode()), never
+    // `state` (the localised row label). 0.5.1/0.5.2 compared the label, so this
+    // list never matched and an already-resolved row was re-judged; the two rows
+    // after the loop pin both halves — a Chinese label must not decide, the code
+    // must.
+    for (const code of ["running", "queued", "waiting", "resolved"]) {
+      if (autoResolveDue(thread({ code }), now, 3, {}) !== false) throw new Error("a " + code + " thread was auto-resolved");
     }
+    // label "已解决" + code "idle" IS due: the label is ignored.
+    if (autoResolveDue(thread({ state: "已解决" }), now, 3, {}) !== true) throw new Error("the localised label still gates the decision");
+    // label "空闲" + code "resolved" is NOT: the code is what counts.
+    if (autoResolveDue(thread({ state: "空闲", code: "resolved" }), now, 3, {}) !== false) throw new Error("the state code was ignored");
     // Already moved: the marker stops a second judgement.
     if (autoResolveDue(thread({}), now, 3, { "t-1": at(1) }) !== false) throw new Error("a marked thread was judged twice");
     // The config window is what moves the boundary: 2 days is enough at N=2.

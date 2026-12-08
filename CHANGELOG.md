@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.5.3 — 2026-12-08
+
+**补丁版：修「自动已解决」自 0.5.1 起从未生效。**
+
+- **根因（路由投影丢字段）**：判定在浏览器端 `src/client.js` 的 `autoResolveDue()`，
+  要求每行讨论串有 `id`、`at`、`reportStatus`；`src/board.js` 的 `boardView()` 确实产出了它们
+  （注释也写明面板需要 id 才能 auto-resolve / reopen），但 `src/index.js` 的
+  `boardSnapshot()` 在返回前把每行重新投影成 `{ n, title, state, code, branch }`，三样全丢。
+  客户端第一关 `typeof thread.id !== "string"` 因此对每一行都成立 → `threads.resolve` 一次没被调用过。
+  现在路由把 `id` / `at` / `reportStatus` 一并带上（都是小标量，响应不会变大）。
+- **第二处缺陷（拿标签当状态码）**：`AUTO_RESOLVE_SKIP_STATES` 是英文 code，
+  却去比对 `thread.state`（本地化标签「空闲」「已解决」「待决策」），`includes()` 永不命中，
+  于是运行中/等你决定的讨论串也可能被误判。判定改为比 `thread.code`（`threadStateCode()` 的稳定 code），
+  `state` 只用于展示。
+- **测试补上这一层**（原先 `test/client-checks.mjs` 只测纯函数，所以两个缺陷都漏过）：
+  - `test/harness.mjs`：新增 `board snapshot: the rows carry id / at / reportStatus, not just labels`，
+    直接跑 `/project-hub/board` 路由，断言行上有真实的 `id` / `at` / `reportStatus` / `code`，
+    不存在的值是 `null` 而不是 `undefined`，且不泄露整个 `lastReport` / `worktree`；
+  - `test/client-checks.mjs`：跳过判定改用 `code`，并钉住回归——`state` 是「已解决」但 `code` 是 `idle`
+    必须被判为过期（标签不参与判定），`state` 是「空闲」但 `code` 是 `resolved` 必须不判；
+    `running` / `waiting` / 非 `done` 的回报都不会被解决。
+  - 两份新断言都在改动前的代码上跑过，确认会红（不是写完就绿的装饰）。
+
 ## 0.5.2 — 2026-12-01
 
 **只有文档与版本号，代码与 0.5.1 完全一致。**

@@ -401,9 +401,17 @@ export async function apply(ctx, config) {
         extraFolders: folders.folders,
         upstreamFolders: project.extraFolders ?? [],
         hidden: view.hidden,
+        // The panel does not just render these rows: it decides which finished
+        // threads are idle long enough to mark resolved, and that judgement needs
+        // the id to act on, the timestamp to compare and the report status to
+        // allow only a clean finish. Dropping them here silently disabled
+        // auto-resolve (fixed in 0.5.3) — keep them, they are small scalars.
         threads: view.threads.map((thread) => ({
+          id: thread.id,
           n: thread.n,
           title: thread.title,
+          at: thread.at,
+          reportStatus: thread.reportStatus,
           state: thread.state,
           code: thread.code,
           branch: thread.branch

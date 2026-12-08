@@ -5620,6 +5620,9 @@ exports.inject = inject;
     // in localStorage keeps "we moved it" visible and stops a second pass from
     // re-judging the same thread.
     const AUTO_RESOLVE_KEY = "project-hub:auto-resolved";
+    // Compared against `thread.code`, never `thread.state`: state is the localised
+    // label the row shows ("空闲"/"已解决"), so an English list matched it never
+    // (the second half of the 0.5.3 fix). The codes come from threadStateCode().
     const AUTO_RESOLVE_SKIP_STATES = ["running", "queued", "waiting", "resolved"];
 
     function autoResolveMarkers() {
@@ -5646,7 +5649,7 @@ exports.inject = inject;
       if (thread === null || typeof thread !== "object") return false;
       if (typeof thread.id !== "string" || thread.id.length === 0) return false;
       if (marked !== null && marked !== undefined && Object.hasOwn(marked, thread.id)) return false;
-      if (AUTO_RESOLVE_SKIP_STATES.includes(thread.state)) return false;
+      if (AUTO_RESOLVE_SKIP_STATES.includes(thread.code)) return false;
       // Only a clean finish counts; a decision, a block or a failure stays open.
       if (thread.reportStatus !== "done") return false;
       const at = Date.parse(String(thread.at ?? ""));
