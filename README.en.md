@@ -11,8 +11,11 @@ Projects, threads, tasks and token usage on one sidebar board.
  [![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.1--rc.2%20%3C0.4.0-4b6bfb)](#install)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![中文 / English](https://img.shields.io/badge/UI-中文%20%2F%20English-555)
+[![Listed on dsh-plugin.org](https://dsh-plugin.org/badges/listed.svg)](https://dsh-plugin.org/plugins/lanechenhku/dsh-claude-project-ui)
 
 **English** · [简体中文](README.md)
+
+This project authorizes [DSH Plugin](https://dsh-plugin.org/) to list this repository and show its plugin information on that site.
 
 </div>
 
