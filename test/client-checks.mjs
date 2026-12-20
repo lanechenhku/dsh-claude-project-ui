@@ -1,6 +1,8 @@
 // Browser-half checks: i18n fallback, board ordering, the dialog container, and
 // the DOM injection that puts a button inside dsh-threads' own folder card.
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { vendoredBody } from "../scripts/sync-client.mjs";
 //
 // The browser half is one self-contained bundle (the client module loader
 // evaluates it as a script), so it is imported here the way the loader does it:
@@ -197,6 +199,81 @@ function makeFakeContext() {
 export async function runClientChecks(check, clientPath) {
   const plugin = await loadClient(clientPath);
   const helpers = plugin.__test;
+
+  /** Evaluate the patched vendored factory body just to reach its pure sidebar helpers. */
+  function vendoredSidebarHelpers() {
+    const body = vendoredBody();
+    const marker = "return module.exports;";
+    const at = body.lastIndexOf(marker);
+    if (at < 0) throw new Error("vendored body has no module.exports return");
+    const jsx = (type, props) => ({ type, props });
+    const modules = {
+      react: { useState: (initial) => [initial, () => {}], useEffect() {}, useCallback: (fn) => fn, useSyncExternalStore: (subscribe, get) => get(), Fragment: "Fragment", createElement: () => ({}) },
+      "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+      "react-dom": { createPortal: (node) => node },
+      "@deepseek-ai/dsh-client-ui-primitives": new Proxy({}, { get: () => () => null })
+    };
+    return new Function("require", body.slice(0, at) + "return { rowSelector, projectOnlyWorkspaces, sidebarCss };")((name) => modules[name]);
+  }
+
+  check("client inject: the nested uiSession.sessionStatus service is declared (DSH >=0.2.2-rc.2 Cordis rule)", () => {
+    if (!Array.isArray(plugin.inject) || !plugin.inject.includes("uiSession.sessionStatus")) {
+      throw new Error("the client plugin must inject uiSession.sessionStatus; without it Cordis throws on ctx.uiSession.sessionStatus and syncKinds never runs");
+    }
+    const pkg = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"));
+    if (!Array.isArray(pkg.dsh?.client?.inject) || !pkg.dsh.client.inject.includes("@deepseek-ai/dsh-client-ui-session-status")) {
+      throw new Error("dsh.client.inject must list @deepseek-ai/dsh-client-ui-session-status");
+    }
+    const source = readFileSync(clientPath, "utf8");
+    const begin = source.indexOf("// ===== BEGIN VENDORED @kyf-eng/dsh-threads client");
+    const end = source.indexOf("// ===== END VENDORED @kyf-eng/dsh-threads client");
+    const block = source.slice(begin, end);
+    const match = block.match(/const inject = \[([\s\S]*?)\];/);
+    if (match === null || !match[1].includes('"uiSession.sessionStatus"')) {
+      throw new Error("the vendored client's own inject list must also declare uiSession.sessionStatus");
+    }
+  });
+
+  check("sidebar: DSH 0.3 row keys match our selectors; project-only hidden, mixed kept, blank/archived rules intact", () => {
+    const { rowSelector, projectOnlyWorkspaces, sidebarCss } = vendoredSidebarHelpers();
+    // DSH 0.3.0-rc.4 Rows.tsx: workspace rows are workspace:${group.key} with group.key = workspace.workspaceId;
+    // session rows are session:${node.id}; overflow buttons are overflow:${group.key}.
+    if (rowSelector("workspace", "ws-only") !== '[data-row-key="workspace:ws-only"]') throw new Error("workspace selector changed");
+    if (rowSelector("session", "s-main") !== '[data-row-key="session:s-main"]') throw new Error("session selector changed");
+    if (rowSelector("overflow", "ws-only") !== '[data-row-key="overflow:ws-only"]') throw new Error("overflow selector changed");
+    const sessions = {
+      "s-main": { origin: "user" },
+      "s-thread": { origin: "user" },
+      "s-other": { origin: "user" },
+      "s-blank": { origin: "user", blank: true }
+    };
+    const projectSessions = new Set(["s-main", "s-thread"]);
+    const workspaces = [
+      { workspaceId: "ws-only", sessionIds: ["s-main", "s-thread", "s-blank"] },
+      { workspaceId: "ws-mixed", sessionIds: ["s-main", "s-other"] },
+      { workspaceId: "ws-other", sessionIds: ["s-other"] }
+    ];
+    // A non-current blank session is not shown by DSH, so ws-only is project-only; the mixed and unrelated ones stay.
+    const hidden = projectOnlyWorkspaces(workspaces, sessions, new Set(), projectSessions, undefined);
+    if (JSON.stringify(hidden) !== JSON.stringify(["ws-only"])) throw new Error("projectOnlyWorkspaces changed: " + JSON.stringify(hidden));
+    // The current blank session is shown -> its workspace is mixed and stays visible.
+    const withCurrentBlank = projectOnlyWorkspaces([{ workspaceId: "ws-blank", sessionIds: ["s-main", "s-blank"] }], sessions, new Set(), projectSessions, "s-blank");
+    if (withCurrentBlank.length !== 0) throw new Error("a current blank session must keep its workspace visible");
+    // An archived extra session is not shown -> the workspace becomes project-only.
+    const withArchived = projectOnlyWorkspaces([{ workspaceId: "ws-arch", sessionIds: ["s-main", "s-other"] }], sessions, new Set(["s-other"]), projectSessions, undefined);
+    if (JSON.stringify(withArchived) !== JSON.stringify(["ws-arch"])) throw new Error("archived non-project sessions must not keep a workspace visible");
+    const css = sidebarCss({ threads: new Set(["s-thread"]), mains: new Map([["s-main", {}]]), hiddenWorkspaces: new Set(["ws-only"]) });
+    for (const selector of [
+      '[data-row-key="session:s-main"]',
+      '[data-row-key="session:s-thread"]',
+      '[data-row-key="workspace:ws-only"]',
+      '[data-row-key="overflow:ws-only"]'
+    ]) {
+      if (!css.includes(selector)) throw new Error("generated sidebar CSS lost " + selector + ": " + css);
+    }
+    if (!css.includes("display:none!important")) throw new Error("generated sidebar CSS does not hide rows: " + css);
+    if (css.includes("ws-mixed")) throw new Error("a mixed workspace must never be hidden: " + css);
+  });
   const { MESSAGES, translate, normalizeLang, sortProjects, relativeTime, findProjectByFolder, toneOf, threadCode, taskStatus, createThreadsInjector, langStore, dialogStore, emptyBoard, boardState } = helpers;
   const { TAB_ID, OVERLAY_ID, SETTINGS_SECTION_ID, NS, threadsVersionWarning, THREADS_BASELINE } = helpers;
   const { resolveLanguage, normalizeClientSettings, sameSettings, SETTINGS_DEFAULTS, settingsStore, panelStore } = helpers;

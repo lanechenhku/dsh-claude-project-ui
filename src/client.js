@@ -4146,6 +4146,7 @@ const inject = [
 	"sidebarRight",
 	"sidebarRightTabs",
 	"uiSession",
+	"uiSession.sessionStatus",
 	"uiConversation"
 ];
 function PanelIcon({ size }) {
@@ -11027,6 +11028,7 @@ exports.inject = inject;
         "sessions",
         "resources",
         "uiSession",
+        "uiSession.sessionStatus",
         "uiConversation"
       ],
       apply,

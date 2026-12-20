@@ -51,7 +51,7 @@ tarball **逐字节相同**，已核对：
 
 ## 我们对上游代码的改动
 
-**改过代码的文件有两个：`dist/client.js`（两条 CSS + 三处 sidebar-flow，以及下面 14 条
+**改过代码的文件有两个：`dist/client.js`（两条 CSS + 三处 sidebar-flow，以及下面 15 条
 内联补丁）和 `dist/index.js`（`[project-hub-move]` 宿主补丁 9 处标记 + DSH 0.3.0 命令 identity 兼容 1 处）。**
 `package.json` 只同步了 DSH 版本范围（`engines.dsh` 与 5 个 peerDependencies 上限 `<0.4.0`），不是代码改动；
 其余文件一个字节都没改（`test/vendor-checks.mjs` 用 sha256 钉住）。包住它的那一层（宿主 / 浏览器 / 让路）
@@ -66,7 +66,7 @@ tarball **逐字节相同**，已核对：
 3. **让路**：用户自己装了并启用了上游包时，上面两处都不挂载（`src/threads-vendor.js`
    的 `vendorDecision()`），见 README 的「两个档」一节。
 
-### 14 处补丁（`scripts/sync-client.mjs` 的 `PATCHES`）
+### 15 处补丁（`scripts/sync-client.mjs` 的 `PATCHES`）
 
 内联的不是上游原文，而是「上游原文 + 下表」。每条补丁在脚本里都有一个**只出现一次**的
 锚点，上游一改代码、锚点找不到，`npm test` 会直接失败，而不是悄悄少打一条：
@@ -87,6 +87,7 @@ tarball **逐字节相同**，已核对：
 | 12 | 侧栏项目列表的排序走本包的桥（1 条锚点：`the sidebar's project list: pinned keep the host order, the rest go newest-activity first with a stable title tie-break`） | 上游自己的 `sidebarProjects` 是「置顶在前，其余按 `lastActivity` 倒序」；我们补两件事：置顶区**保持宿主下发的相对顺序**（上游把置顶也按活动重排），以及时间相同/缺失时用**标题→id** 兜底（上游直接返回 0，依赖输入顺序）。排序实现只在 `src/client.js` 的 `sidebarProjectOrder`，桥名 `__dshProjectHubOrderProjects`，与看板的 `activity` 同一口径 |
 | 13 | 讨论串面板头部带上 threadId（1 条锚点：`the thread pane header carries its thread id (injection hook for the move / detach actions)`） | 在 `ThreadPaneHeader` 的 `.dsht-pane-head` 上加 `data-dsh-threads-thread`，本包的 `createThreadActionsInjector` 据此在讨论串操作区加「移至项目… / 移出项目」两个按钮（上游没有行内 ⋮ 菜单） |
 | 14 | 本包的移动/移出动作能刷新上游讨论串视图（1 条锚点：`a bridge so our own move / detach actions refresh the vendored thread views`） | 在 vendored `apply()` 里挂 `globalThis.__dshProjectHubThreadsChanged = () => { threadsRevision.bump(); refreshProjects(); }`，RPC 成功后本包调用它，讨论串列表、项目计数与 `sessions.kinds` 侧栏隐藏规则立即刷新；dispose 时清理 |
+| 15 | DSH >= 0.2.2-rc.2 only exposes the nested uiSession.sessionStatus service to plugins that inject it (0.3.0-rc.4 enforces it) | vendored 的 `inject` 名单补上 `uiSession.sessionStatus`（根插件的 `inject` 同样补上；`package.json` 的 `dsh.client.inject` 补上 `@deepseek-ai/dsh-client-ui-session-status`）。缺这条时 DSH 0.3.0-rc.4 的 Cordis 在 `apply()` 读取 `ctx.uiSession.sessionStatus` 就抛错，`syncKinds` 从未启动，`sessions.kinds` 不返回，侧栏隐藏 CSS 为空，项目会话和纯项目工作区全部重新露出 |
 
 这些改动不改变上游的行为语义：只是把「等待您处理」这块从「几乎恒为 0」接成「真的在等你的
 东西」，并让空态说明它到底收了什么。
@@ -205,5 +206,5 @@ cp dist/index.js dist/client.js locale/*.json LICENSE README.md README.en.md CHA
 「宿主半边补丁」表重新加回 `removeThread`、`adoptInput`/`moveInput`、三个 RPC、辅助函数、
 deps 与中英文案（9 处 `/* [project-hub-move] */` 标记），更新 `PATCHED_INDEX_SHA256` 与本节哈希表；
 如果上游已自行提供会话归入/移动/移出，按实情撤掉对应部分并同步更新 `vendor-checks` 与
-`vendor-rpc-checks`。`scripts/sync-client.mjs` 的 `PATCHES` 现在有 14 条（新增 13/14 号），
+`vendor-rpc-checks`。`scripts/sync-client.mjs` 的 `PATCHES` 现在有 15 条（新增 13/14/15 号），
 也需按上表说明更新哈希与测试。

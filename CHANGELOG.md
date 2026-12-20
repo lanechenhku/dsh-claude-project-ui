@@ -4,6 +4,24 @@
 
 **把 claude-projects-gap-review 的三个 P0 缺口做进插件：项目文件中心、项目级自动记忆、已有会话/讨论串归入与移出；并兼容 DSH 0.3.0-rc.4。**
 
+### 另修：DSH 0.3.0-rc.4 侧栏「工作区」重新露出同名项目工作区（2026-12-21）
+
+- **根因（插件兼容，不是数据坏了）**：客户端插件的 Cordis `inject` 名单缺嵌套服务 `uiSession.sessionStatus`
+  （DSH 0.2.2-rc.2 起只向声明注入的插件暴露；0.3.0-rc.4 强制检查）。vendored 讨论串半边在 `apply()` 注册完
+  开头几个 slot、执行到 `syncKinds(ctx.uiSession.sessionStatus)` 时被 Cordis 抛错（外层 `try/catch` 接住，
+  「项目」面板因此仍在），导致 `syncKinds` 从未启动、`sessions.kinds` 从不返回、`kinds` 永远为空；
+  `projectOnlyWorkspaces()` 拿到的项目会话集合为空 → `hiddenWorkspaces` 为空 → `sidebarCss()` 生成的样式表为空，
+  项目主会话、讨论串和纯项目工作区全部重新出现在 DSH 原生「工作区」列表里。
+  DSH 0.3.0-rc.4 的行 key 仍是 `workspace:${group.key}`（`group.key === workspace.workspaceId`）、
+  `session:${node.id}`、`overflow:${group.key}`，与 `rowSelector()` 一致，选择器无需改。
+- **修复**：根插件 `inject` 与 vendored 客户端的 `inject` 加入 `uiSession.sessionStatus`（vendored 通过
+  `scripts/sync-client.mjs` 的 `PATCHES` 第 15 条同步）；`package.json` 的 `dsh.client.inject` 加入
+  `@deepseek-ai/dsh-client-ui-session-status`。不改 `sidebarCss()` / `projectOnlyWorkspaces()` 逻辑，
+  不删除 `workspace.json` 记录或 `sessionIds`。
+- **测试**：`test/client-checks.mjs` 新增两条断言——inject 声明齐全；`rowSelector` / `projectOnlyWorkspaces` /
+  `sidebarCss` 对 DSH 0.3 行 key 的匹配（纯项目隐藏、混合工作区保留、当前空白会话与归档会话边界不变）。
+  `npm test` 全绿，`node scripts/sync-client.mjs --check` 通过。重启 DSH 后已核验：侧栏「工作区」不再出现 19 个纯项目工作区。
+
 ### P0-1 项目文件中心
 
 - 新增 `src/files.js`：只读聚合项目主文件夹、本插件辅助目录（`folders.json`）、上游 `extraFolders`、

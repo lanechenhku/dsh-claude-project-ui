@@ -125,7 +125,7 @@ the right is added or changed on top of upstream; where the capability itself is
 | Auto-resolve | — | last activity older than N days (3 by default, 1–30) and the last report `done` → moved to resolved and marked auto; running / waiting / blocked / resolved are never touched, and a new message reopens it |
 | Goal injection | the main conversation only | upstream still injects it into the main conversation; this package fills only the thread side, so one prompt carries one goal |
 | Both enabled | no detection: both packages ask for the `dsh_threads` storage domain, whoever opens first owns it | a banner at the top of the board plus a **Disable it** button (`setBundleEnabled`); a held domain shows the same button instead of a blank panel; it never disables another plugin automatically |
-| Install | install `@kyf-eng/dsh-threads` yourself (npm 0.2.0 / fork tag `v0.2.0-baseline`) | one package: 0.2.0 built in (MIT, pinned `469f32c`, 14 inline patches + 3 sidebar fixes + host patch `[project-hub-move]` with 9 markers + 1 DSH 0.3.0 command-identity compatibility change), no second install |
+| Install | install `@kyf-eng/dsh-threads` yourself (npm 0.2.0 / fork tag `v0.2.0-baseline`) | one package: 0.2.0 built in (MIT, pinned `469f32c`, 15 inline patches + 3 sidebar fixes + host patch `[project-hub-move]` with 9 markers + 1 DSH 0.3.0 command-identity compatibility change), no second install |
 
 ## Features in detail
 
@@ -336,7 +336,7 @@ The built-in copy fixes two real upstream defects:
 - **A different version installed**: a line above the board says which version is installed and that only 0.2.0 was
   verified; it does not block anything, and it says nothing when the version cannot be read.
 -- **No chasing upstream**: new upstream releases are not adapted automatically; see the "resync" section of
-  [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md) — replay 14 inline patches, 3 sidebar fixes
+  [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md) — replay 15 inline patches, 3 sidebar fixes
   and the host patch in `dist/index.js` (`[project-hub-move]` with 9 markers + 1 DSH 0.3.0-rc.4 command-identity
   compatibility change; `test/vendor-checks.mjs` pins both hashes and `test/vendor-rpc-checks.mjs` runs the RPC regression).
 - **One-click upstream install** is a **fallback only**: it appears when the profile selects upstream but it did not load
@@ -479,7 +479,7 @@ redistribution of a community plugin, not original work of ours.** Without it th
 - Source: fork tag [`v0.2.0-baseline`](https://github.com/lanechenhku/dsh-threads/releases/tag/v0.2.0-baseline) =
   upstream release commit `469f32c3de8ccce61f88acdb527e5e0131c2ddd1` = npm `@kyf-eng/dsh-threads@0.2.0`.
 - License: MIT, `Copyright (c) 2026 fky`, verbatim in [`vendor/dsh-threads/LICENSE`](vendor/dsh-threads/LICENSE).
-- Per-file sha256, both hashes of the patched file, and **every change we made** (14 inline patches + 3 sidebar fixes + the `[project-hub-move]` host patch)
+- Per-file sha256, both hashes of the patched file, and **every change we made** (15 inline patches + 3 sidebar fixes + the `[project-hub-move]` host patch)
   are in [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md); the third-party statement is
   [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 - What we changed, briefly: the "waiting for you" section now really receives `needs_decision` reports and `waiting`

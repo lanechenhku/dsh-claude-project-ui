@@ -40,7 +40,7 @@ Copyright (c) 2026 fky — MIT
 
 我们对上游的改动分两类，**分开记录**，因为它们的机制和重新同步时要做的事不一样。
 
-#### 内联层补丁（14 处，不改上游文件）
+#### 内联层补丁（15 处，不改上游文件）
 
 只在把 `dist/client.js` 内联进 `src/client.js` 时应用，写在 `scripts/sync-client.mjs` 的
 `PATCHES` 表里，每条都有「为什么」，并被 `vendor/dsh-threads/VENDORED.md` 与
@@ -62,6 +62,7 @@ Copyright (c) 2026 fky — MIT
 | 11 | 项目设置保存后调用注入文本重建钩子 | 上游保存后不重建我们注入的「目标」段；在 `refreshProjects()` 后调用 `globalThis.__dshProjectHubAfterSave`，让保存立刻反映到提示词，并给用户「已注入」的依据 |
 | 13 | 讨论串面板头部的 `.dsht-pane-head` 加 `data-dsh-threads-thread` | 本包的 `createThreadActionsInjector` 据此在讨论串操作区注入「移至项目… / 移出项目」按钮（上游没有行内 ⋮ 菜单） |
 | 14 | vendored `apply()` 挂 `globalThis.__dshProjectHubThreadsChanged` 桥（`threadsRevision.bump() + refreshProjects()`） | 本包的移动/归入/移出 RPC 成功后刷新上游讨论串列表、侧栏隐藏规则与项目计数，dispose 时清理 |
+| 15 | vendored 的 `inject` 名单补上 `uiSession.sessionStatus` | DSH >= 0.2.2-rc.2 只向声明注入的插件暴露嵌套服务 `uiSession.sessionStatus`；0.3.0-rc.4 强制检查，缺声明会让 `syncKinds` 永不启动、侧栏隐藏规则为空。根插件 `inject` 与 `dsh.client.inject` 同步补上 |
 
 #### 内嵌文件上的逐字节修改（`dist/client.js` 3 条 + `dist/index.js` 宿主补丁）
 

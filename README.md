@@ -121,7 +121,7 @@ DSH 很能干活，但项目一多，「哪个讨论串在跑、哪个在等我�
 | 自动已解决 | — | 最后活动超过 N 天（默认 3，1–30 可调）且最后一次回报是 `done` → 移入已解决并标「自动」；运行 / 待决策 / 受阻 / 已解决一律不动，新消息自动退回 |
 | 目标注入范围 | 只进主对话的系统提示 | 主对话仍由上游注入；本包只补讨论串那一段，一个 prompt 里只有一份目标 |
 | 与上游同开时的行为 | 无感知：两个包都申请 `dsh_threads` 存储域，谁先打开谁占，另一个读不到 | 看板顶部提示「检测到官方 dsh-threads 也在运行」+「停用它」（走 `setBundleEnabled`）；被占域也不白屏，给同一个按钮；绝不自动停用别人的插件 |
-| 安装方式 | 自己装 `@kyf-eng/dsh-threads`（npm 0.2.0 / fork tag `v0.2.0-baseline`） | 一个包：内置 0.2.0（MIT，钉 `469f32c`，14 处内联补丁 + 3 处侧栏修补 + 宿主补丁 `[project-hub-move]` 9 处标记 + 1 处 DSH 0.3.0 命令 identity 兼容），不用另装 |
+| 安装方式 | 自己装 `@kyf-eng/dsh-threads`（npm 0.2.0 / fork tag `v0.2.0-baseline`） | 一个包：内置 0.2.0（MIT，钉 `469f32c`，15 处内联补丁 + 3 处侧栏修补 + 宿主补丁 `[project-hub-move]` 9 处标记 + 1 处 DSH 0.3.0 命令 identity 兼容），不用另装 |
 
 ## 功能详解
 
@@ -325,7 +325,7 @@ DSH 很能干活，但项目一多，「哪个讨论串在跑、哪个在等我�
 - **DSH 0.3.0-rc.4 兼容**：`@deepseek-ai/dsh-commands` 已移除 `./brand` 子路径；本插件与内置的讨论串宿主半边都不再依赖它（`definitionId` 直接用字符串，与 0.3.0-rc.4 包根导出的 `CommandDefinitionId` 运行时等价），`engines.dsh` 与 5 个可选 DSH peerDependencies 的上限放宽到 `<0.4.0`。`@deepseek-ai/schemastery`（`>=3.18.5 <4`，0.3.0-rc.4 自带 3.20.1）与 `zod`（`^4.4.3`，自带 4.6.6）范围不变。
 - **内置的那份**：`@kyf-eng/dsh-threads@0.2.0`，来自 fork tag `v0.2.0-baseline` = 上游 release commit `469f32c`（逐字节核对，方法见 [`docs/dsh-threads-baseline.md`](docs/dsh-threads-baseline.md)）。
 - **装了别的版本**：看板上方出现一行提示「已安装的 dsh-threads 是 X；本插件只在 0.2.0 上验证过，行为可能不同」——只提示，不拦着用；读不到版本就什么都不说（不猜）。
-- **不追上游**：上游以后发新版，本插件不会自动适配；要换版本按 [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md) 的「重新同步」重放 14 处内联补丁、3 条侧栏修补与 `dist/index.js` 的宿主补丁（`[project-hub-move]` 9 处标记 + 1 处 DSH 0.3.0-rc.4 命令 identity 兼容；`test/vendor-checks.mjs` 钉住原始/修补后哈希，`test/vendor-rpc-checks.mjs` 跑 RPC 回归）。
+- **不追上游**：上游以后发新版，本插件不会自动适配；要换版本按 [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md) 的「重新同步」重放 15 处内联补丁、3 条侧栏修补与 `dist/index.js` 的宿主补丁（`[project-hub-move]` 9 处标记 + 1 处 DSH 0.3.0-rc.4 命令 identity 兼容；`test/vendor-checks.mjs` 钉住原始/修补后哈希，`test/vendor-rpc-checks.mjs` 跑 RPC 回归）。
 - **一键装上游**：只是**兜底**，默认不出现。只有「profile 清单里选了上游、但它实际没加载」（行被禁用 / 装坏）时，面板才提示并给按钮——DSH 自己跑 pnpm、写 `bundles`、失败回滚。正常用的人见不到它。
 
 </details>
@@ -485,7 +485,7 @@ dsh plugin --profile web add dsh-claude-project-ui
 
 ```sh
 npm test              # 宿主 + 浏览器半边 + 内嵌核对 + 打包守卫（131 项）
-npm run sync-client   # 按 vendor/dsh-threads/dist/client.js 重新生成内联段（含 14 处补丁）
+npm run sync-client   # 按 vendor/dsh-threads/dist/client.js 重新生成内联段（含 15 处补丁）
 npm run check-client  # 只检查内联段是否过期（不写文件；prepublishOnly 会跑）
 node test/spec-check.mjs  # 工具定义 vs 宿主 DSL
 ```
@@ -517,7 +517,7 @@ Team 模式的任务板属于**单个会话的 subagent 树**；本插件的看�
 - 来源：fork tag [`v0.2.0-baseline`](https://github.com/lanechenhku/dsh-threads/releases/tag/v0.2.0-baseline) =
   上游 release commit `469f32c3de8ccce61f88acdb527e5e0131c2ddd1` = npm `@kyf-eng/dsh-threads@0.2.0`；
 - 许可：MIT，`Copyright (c) 2026 fky`，原文逐字节保存在 [`vendor/dsh-threads/LICENSE`](vendor/dsh-threads/LICENSE)；
-- 逐文件 sha256、本地修改前后的哈希、以及**我们对它做的全部改动**（14 处内联补丁 + 3 条侧栏修补 + `[project-hub-move]` 宿主补丁）都在
+- 逐文件 sha256、本地修改前后的哈希、以及**我们对它做的全部改动**（15 处内联补丁 + 3 条侧栏修补 + `[project-hub-move]` 宿主补丁）都在
   [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md)，第三方声明在 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；
 - 我们改了什么（摘要）：让「等待您处理」真的收到 `needs_decision` 与 `waiting` 任务、诚实空态、⋮ 菜单加「重命名」、
   设置页加「环境」页签、给注入器两个 data 锚点、保存后立刻重建注入文本、侧栏项目排序走本插件口径、
@@ -533,5 +533,5 @@ MIT（见 [LICENSE](LICENSE)）。内置的 `@kyf-eng/dsh-threads` 也是 MIT（
 
 - [CHANGELOG.md](CHANGELOG.md) — 每个版本改了什么、为什么
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — 第三方声明与改动清单
-- [vendor/dsh-threads/VENDORED.md](vendor/dsh-threads/VENDORED.md) — 内嵌来源、哈希、14 处补丁、宿主补丁、重新同步步骤
+- [vendor/dsh-threads/VENDORED.md](vendor/dsh-threads/VENDORED.md) — 内嵌来源、哈希、15 处补丁、宿主补丁、重新同步步骤
 - [docs/](docs/) — 可行性验证与决策记录（文件夹、原生选择器、内嵌、两装并存）

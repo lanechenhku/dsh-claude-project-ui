@@ -260,6 +260,11 @@ export const PATCHES = [
       '\t}, "dsh-claude-project-ui: threads changed bridge");'
     ].join("\n")
   ],
+  [
+    "DSH >= 0.2.2-rc.2 only exposes the nested uiSession.sessionStatus service to plugins that inject it (0.3.0-rc.4 enforces it)",
+    '\t"uiSession",\n\t"uiConversation"\n];',
+    '\t"uiSession",\n\t"uiSession.sessionStatus",\n\t"uiConversation"\n];'
+  ],
 ];
 
 /** Apply {@link PATCHES}; throws when an anchor moved. */
