@@ -2,7 +2,7 @@
 
 本目录是 **@kyf-eng/dsh-threads** 的副本，由 dsh-claude-project-ui 自带，用户不再需要
 单独安装上游包。除 `dist/client.js` 里的两条 CSS 和一处「项目」区块落位（见下文「侧栏项目
-区块」）之外，其余文件都与上游发布物**逐字节相同**（byte-exact）。
+区块」）、`dist/index.js` 的 `[project-hub-move]` 宿主补丁与 DSH 0.3.0 命令 identity 兼容（见下文「宿主半边补丁」）以及 `package.json` 的 DSH 版本范围同步（仅放宽上限到 `<0.4.0`）之外，其余文件都与上游发布物**逐字节相同**（byte-exact）。
 
 ## 来源
 
@@ -22,7 +22,8 @@ tarball **逐字节相同**，已核对：
 
 | sha256 | 文件 | 说明 |
 |---|---|---|
-| `738f2bd854953e50b514d051059afe0b9285adf2363c7c4816033e1530fd794e` | `dist/index.js` | 上游原样 |
+| `738f2bd854953e50b514d051059afe0b9285adf2363c7c4816033e1530fd794e` | `dist/index.js` | **上游原始**（tag `v0.2.0-baseline` / npm `0.2.0`） |
+| `c33b0f72303117c2b6d0f1b760fd72460d490aa9d772150b142098e0ed171a66` | `dist/index.js` | **本地修补后**（`[project-hub-move]` 宿主补丁 9 处标记 + DSH 0.3.0 命令 identity 兼容） |
 | `86a9b93b1122ef125d388d8a66e98acdea6d1fcc7d0c244a50392c3a290c2d95` | `dist/client.js` | **上游原始**（tag `v0.2.0-baseline` / npm `0.2.0`） |
 | `c36adfbf87df7f62b19b37f670c82fbc4caffc9e4bda9f488ca27a89a7e54083` | `dist/client.js` | **本地修补后**（本目录当前的这份） |
 | `ce014f0a126461a9dc58aaf416780a9a389af90b6836ce5498323897da33edcf` | `locale/zh.json` | 上游原样 |
@@ -45,14 +46,16 @@ tarball **逐字节相同**，已核对：
 | `dist/client.js` | 浏览器半边。**原样内联**进 `src/client.js` 的工厂函数（见下），不单独作为模块加载。 |
 | `locale/zh.json`、`locale/en.json` | 上游的工具栏 / 设置页文案（宿主侧读取）。 |
 | `cordis.patch.yml` | 上游的 bundle patch，**不使用**（我们不再插入第二行 Loader 条目）。留作来源记录。 |
-| `package.json` | 上游清单，留作来源记录（版本、peerDependencies、client inject 名单）。 |
+| `package.json` | 上游清单，留作来源记录（版本、peerDependencies、client inject 名单）；仅 `engines.dsh` 与 5 个 `@deepseek-ai/dsh-*` peerDependencies 的上限从 `<0.3.0` 放宽到 `<0.4.0`，其余字段原样。 |
 | `README.md`、`README.en.md`、`CHANGELOG.md`、`icon.svg` | 上游文档与图标原样保留，供对照。 |
 
 ## 我们对上游代码的改动
 
-**唯一逐字节改过的文件是 `dist/client.js`：两条 CSS**（下一节）。其余文件一个字节都没改
-（`test/vendor-checks.mjs` 用 sha256 钉住）。包住它的那一层（宿主 / 浏览器 / 让路）的改动
-**逐条可查**：
+**改过代码的文件有两个：`dist/client.js`（两条 CSS + 三处 sidebar-flow，以及下面 14 条
+内联补丁）和 `dist/index.js`（`[project-hub-move]` 宿主补丁 9 处标记 + DSH 0.3.0 命令 identity 兼容 1 处）。**
+`package.json` 只同步了 DSH 版本范围（`engines.dsh` 与 5 个 peerDependencies 上限 `<0.4.0`），不是代码改动；
+其余文件一个字节都没改（`test/vendor-checks.mjs` 用 sha256 钉住）。包住它的那一层（宿主 / 浏览器 / 让路）
+的改动**逐条可查**：
 
 1. **宿主**：`src/threads-vendor.js` 动态 `import` `vendor/dsh-threads/dist/index.js`，再用
    `ctx.plugin(mod, {})` 挂载到我们的插件作用域里。上游原来那行 `cordis.patch.yml`
@@ -63,7 +66,7 @@ tarball **逐字节相同**，已核对：
 3. **让路**：用户自己装了并启用了上游包时，上面两处都不挂载（`src/threads-vendor.js`
    的 `vendorDecision()`），见 README 的「两个档」一节。
 
-### 12 处补丁（`scripts/sync-client.mjs` 的 `PATCHES`）
+### 14 处补丁（`scripts/sync-client.mjs` 的 `PATCHES`）
 
 内联的不是上游原文，而是「上游原文 + 下表」。每条补丁在脚本里都有一个**只出现一次**的
 锚点，上游一改代码、锚点找不到，`npm test` 会直接失败，而不是悄悄少打一条：
@@ -82,11 +85,43 @@ tarball **逐字节相同**，已核对：
 | 10 | 给注入用的两个 data 属性（2 条锚点：`the settings dialog carries the project id (injection hook)`、`the settings body carries the active section (injection hook)`） | 原生对话框不暴露它打开的是哪个项目、当前在哪一页。给布局节点加 `data-dsht-project`（项目 id）、给内容区加 `data-dsht-section`（当前页签），注入器据此把「项目约定」放进记忆、「使用情况」放进使用情况、「辅助目录」放进环境——不再依赖看板的当前会话 |
 | 11 | 保存项目后立刻重建注入文本（1 条锚点：`a project-settings save rebuilds the injected prompt text immediately (goal wiring)`） | 上游的 `save()` 只 `projects.update` + `refreshProjects()`，我们注入的「目标」段要等 10 秒扫一次。在 `refreshProjects()` 之后调 `globalThis.__dshProjectHubAfterSave(project.id)`，由本包立刻 `POST /project-hub/refresh` 重建，并在目标输入框下面显示「已保存并重建注入文本」 |
 | 12 | 侧栏项目列表的排序走本包的桥（1 条锚点：`the sidebar's project list: pinned keep the host order, the rest go newest-activity first with a stable title tie-break`） | 上游自己的 `sidebarProjects` 是「置顶在前，其余按 `lastActivity` 倒序」；我们补两件事：置顶区**保持宿主下发的相对顺序**（上游把置顶也按活动重排），以及时间相同/缺失时用**标题→id** 兜底（上游直接返回 0，依赖输入顺序）。排序实现只在 `src/client.js` 的 `sidebarProjectOrder`，桥名 `__dshProjectHubOrderProjects`，与看板的 `activity` 同一口径 |
+| 13 | 讨论串面板头部带上 threadId（1 条锚点：`the thread pane header carries its thread id (injection hook for the move / detach actions)`） | 在 `ThreadPaneHeader` 的 `.dsht-pane-head` 上加 `data-dsh-threads-thread`，本包的 `createThreadActionsInjector` 据此在讨论串操作区加「移至项目… / 移出项目」两个按钮（上游没有行内 ⋮ 菜单） |
+| 14 | 本包的移动/移出动作能刷新上游讨论串视图（1 条锚点：`a bridge so our own move / detach actions refresh the vendored thread views`） | 在 vendored `apply()` 里挂 `globalThis.__dshProjectHubThreadsChanged = () => { threadsRevision.bump(); refreshProjects(); }`，RPC 成功后本包调用它，讨论串列表、项目计数与 `sessions.kinds` 侧栏隐藏规则立即刷新；dispose 时清理 |
 
 这些改动不改变上游的行为语义：只是把「等待您处理」这块从「几乎恒为 0」接成「真的在等你的
 东西」，并让空态说明它到底收了什么。
 
-### 侧栏「项目」区块：两条 CSS + 一处落位（`dist/client.js`，本目录内唯一改过的文件）
+### 宿主半边补丁（`dist/index.js`）：已有会话/讨论串归入、项目间移动、移出
+
+**为什么**：P0-3（缺口报告「已有会话/讨论串归入、移出、项目间移动」）。上游只有「设为项目」
+（把已有会话提升为项目主对话），没有把普通会话归入项目当讨论串、讨论串换项目、讨论串移出项目的
+API。上游数据模型里：`tables.projects[id].mainSessionId` 指向主对话；`tables.threads[sessionId]`
+以会话 id 为键、`mainSessionId` 指向所属项目的主对话；普通会话在 `tables.threads` 里没有记录。
+
+补丁（全部带 `/* [project-hub-move] */` 标记，共 9 处）新增：
+
+| 位置 | 改动 |
+|---|---|
+| `openStore` | 新增 `store.removeThread(id)`，用于移出项目时删除 thread 记录（会话本身不删） |
+| `api.ts` 输入 schema | 新增 `adoptInput { sessionId, projectId, title? }`、`moveInput { id, projectId }` |
+| `apiHandlers` | 新增三个 RPC：`threads.adopt`（普通会话 → 目标项目的讨论串：写入完整 thread 记录，`status: "idle"`、`round: null`、`worktree: null`、`initiation: "user_asked"`、编号取目标项目最大编号 +1；拒绝主对话、已是讨论串、运行中、目标项目已归档）、`threads.move`（讨论串换项目：改 `mainSessionId` + 目标项目重新编号；拒绝主对话、同项目、运行/启动中、有未清理 worktree、目标已归档）、`threads.detach`（删除 thread 记录，会话回到普通会话；拒绝运行/启动中、有未清理 worktree；清掉主对话 inbox 里该讨论串的待投递 notes） |
+| `apiHandlers` 辅助 | `assertThreadIdle` / `activeWorktree` / `nextThreadNumber` / `dropQueuedNotes`；每次成功写完后调 `projects.changed()`，让上游 `installPerAgent` 立即按新角色装卸 `thread_report` 等工具 |
+| `apply` 的 RPC deps | 传入 `putThread` / `removeThread` / `mains` / `putMain` / `agentStatus` |
+| `messages.ts` zh / en | 新增 move 相关错误文案（中英各一组） |
+
+**边界 / 已知局限**：移动或归入只改项目归属（`mainSessionId`、编号、提示注入、工具角色、沙箱授权
+随本插件刷新）；**不改会话已落盘的 cwd / 所属 DSH workspace**，所以一段从别的项目移来的会话仍
+在原目录工作，直到用户切换目录。有未清理 worktree 的讨论串拒绝移动/移出（分支属于原仓库）。
+项目主对话不能移动。移出后的会话没有「无项目讨论串」这一中间状态——它就是普通会话。
+
+**DSH 0.3.0-rc.4 兼容（2026-12-21）**：`@deepseek-ai/dsh-commands` 从 0.2.3 起移除了 `./brand` 子路径（0.3.0-rc.4 的 `exports` 里没有它），vendored 0.2.0 顶部的 `import { CommandDefinitionId } from "@deepseek-ai/dsh-commands/brand"` 会让整个讨论串宿主半边在加载时失败。按上游 `@kyf-eng/dsh-threads@0.3.0` 的做法去掉该 import，`definitionId` 直接写 `packageName`（brand 只是类型标记：0.3.0-rc.4 包根导出的 `CommandDefinitionId` 运行时就是 `return id` 的恒等函数）。同时把本目录 `package.json` 的 `engines.dsh` 与 5 个 `@deepseek-ai/dsh-*` peerDependencies 上限从 `<0.3.0` 放宽到 `<0.4.0`，与本包根 `package.json` 一致；`dist/` 仍只有 `dist/index.js` 的上述改动与 `dist/client.js` 的侧栏补丁。
+
+**校验**：`test/vendor-checks.mjs` 同时钉住 `dist/index.js` 的上游原始哈希（`738f2bd8…`）与
+修补后哈希（`c33b0f72…`）、9 处 `[project-hub-move]` 标记、三个 RPC 名与 `removeThread`；
+`test/vendor-rpc-checks.mjs` 用 stub 模块加载真实 `dist/index.js` 跑 adopt / move / detach
+的回归（含拒绝路径与角色刷新）。
+
+### 侧栏「项目」区块：两条 CSS + 一处落位（`dist/client.js` 的修改）
 
 `sidebar-projects-flow-patch/patch.py`（本机补丁，不在本包里）里的两条字符串替换，原样套在
 `dist/client.js` 的样式表上，两条都带 `/* [sidebar-flow] */` 标记：
@@ -165,3 +200,10 @@ cp dist/index.js dist/client.js locale/*.json LICENSE README.md README.en.md CHA
 `dist/client.js` 的两个哈希、`VENDORED.md` 的哈希表与 `THIRD_PARTY_NOTICES.md` 的改动清单。
 若上游已自行修复（`.dsht-side` 不再限高 42%、区块已经不再裸插在 `<nav>` 后面），按上一节第 3 步
 撤掉对应补丁。
+
+**宿主半边（`dist/index.js`）重同步时**：`cp` 同样会覆盖 `[project-hub-move]` 宿主补丁。按上一节
+「宿主半边补丁」表重新加回 `removeThread`、`adoptInput`/`moveInput`、三个 RPC、辅助函数、
+deps 与中英文案（9 处 `/* [project-hub-move] */` 标记），更新 `PATCHED_INDEX_SHA256` 与本节哈希表；
+如果上游已自行提供会话归入/移动/移出，按实情撤掉对应部分并同步更新 `vendor-checks` 与
+`vendor-rpc-checks`。`scripts/sync-client.mjs` 的 `PATCHES` 现在有 14 条（新增 13/14 号），
+也需按上表说明更新哈希与测试。

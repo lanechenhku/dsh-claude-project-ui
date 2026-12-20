@@ -3,6 +3,7 @@ import { boardView, boardText, addTask, updateTask, loadBoard } from "./board.js
 import { folderForPath, loadFolders } from "./folders.js";
 import { addNote, briefText, digestText, eventsOf, loadNotes } from "./digest.js";
 import { addDoc, getDoc, kbIndexText, loadKb, removeDoc, searchKb } from "./kb.js";
+import { loadMemories, memoryIndexText, readMemory, writeMemory } from "./memory.js";
 import { oneLine, truncate } from "./util.js";
 
 const textOutput = {
@@ -237,6 +238,57 @@ export function createTools(runtime, sessionId, defineTool) {
     }),
 
     defineTool({
+      name: "project_memory_write",
+      description:
+        "Write or update one project-level memory file that every main conversation and thread of this project receives as an index entry. Use it when the user confirms a durable fact, decision, constraint or preference worth keeping across sessions.",
+      parameters: describe({
+        name: { type: "string", required: true, description: "Memory name (file stem), e.g. release-checklist. Same name updates that memory." },
+        description: { type: "string", description: "One-line summary shown in the injected index; defaults to the first line of text." },
+        text: { type: "string", required: true, description: "Markdown body of the memory, at most 40000 characters." }
+      }),
+      output: textOutput,
+      async execute(args) {
+        const role = await scoped();
+        const record = await writeMemory(
+          store,
+          role.project.id,
+          { name: args.name, description: args.description, text: args.text },
+          { maxFiles: config.maxMemoryFiles }
+        );
+        return [
+          `已写入项目记忆 ${record.name}.md（${record.text.length} 字）`,
+          `项目：${role.project.title} · ${roleLabel(role)}`,
+          "索引 MEMORY.md 已更新；下一次注入（主对话与所有讨论串）会带上它。"
+        ].join("\n");
+      }
+    }),
+
+    defineTool({
+      name: "project_memory_read",
+      description: "Read one project-level memory file by name, or list this project's memory files (name, description, updated time, size) when name is omitted.",
+      parameters: describe({
+        name: { type: "string", description: "Memory name (file stem). Omit to list all memories of this project." }
+      }),
+      output: textOutput,
+      async execute(args) {
+        const role = await scoped();
+        const name = typeof args.name === "string" ? args.name.trim() : "";
+        if (name.length > 0) {
+          const record = await readMemory(store, role.project.id, name);
+          return `[${record.name}] ${record.description} · ${record.updatedAt ?? ""}\n\n${record.body}`;
+        }
+        const { entries } = await loadMemories(store, role.project.id);
+        if (entries.length === 0) return `项目「${role.project.title}」还没有项目记忆：用 project_memory_write 写一条。`;
+        const lines = [`${role.project.title} · 项目记忆 ${entries.length} 条`];
+        for (const entry of entries) {
+          lines.push(`- ${entry.name} · ${entry.description} · ${entry.updatedAt ?? ""} · ${entry.size} B`);
+        }
+        lines.push("用 project_memory_read name=<名称> 读全文。");
+        return lines.join("\n");
+      }
+    }),
+
+    defineTool({
       name: "context_brief",
       description:
         "Compose the project brief: goal, instructions, board state, knowledge index and recent progress from every thread. Paste it into thread_open.task as the background section.",
@@ -253,10 +305,11 @@ export function createTools(runtime, sessionId, defineTool) {
 export async function composeBrief(runtime, project, roleKind) {
   const { config, store, registry } = runtime;
   const threads = await registry.threadsOf(project.id);
-  const [kb, board, digest] = await Promise.all([
+  const [kb, board, digest, memoryIndex] = await Promise.all([
     loadKb(store, project.id),
     loadBoard(store, project.id),
-    loadNotes(store, project.id)
+    loadNotes(store, project.id),
+    memoryIndexText(store, project.id, config.memoryContextMaxChars)
   ]);
   const view = boardView(project, threads, board, { all: config.hideResolvedThreads === false });
   const events = eventsOf(threads, digest.notes);
@@ -264,6 +317,7 @@ export async function composeBrief(runtime, project, roleKind) {
   return briefText({
     project,
     kbIndex: index,
+    memoryIndex,
     view,
     events,
     maxChars: config.briefMaxChars

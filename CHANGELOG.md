@@ -1,5 +1,134 @@
 # Changelog
 
+## 0.6.0 — 2026-12-21
+
+**把 claude-projects-gap-review 的三个 P0 缺口做进插件：项目文件中心、项目级自动记忆、已有会话/讨论串归入与移出；并兼容 DSH 0.3.0-rc.4。**
+
+### P0-1 项目文件中心
+
+- 新增 `src/files.js`：只读聚合项目主文件夹、本插件辅助目录（`folders.json`）、上游 `extraFolders`、
+  知识库 `knowledge.json` 的文档条目，以及讨论串回报 `lastReport.changedFiles` 里提到的产出。
+  每条带相对路径、文件名、是否目录、大小、mtime、来源码（main / folder / upstream / knowledge / output）；
+  **不向前端暴露 /Users 绝对路径**（知识库与产出也都是归一化路径）。
+- 安全：只遍历已挂载根；**不跟随任何符号链接**（符号链接逃逸直接不列出）；跳过
+  `node_modules/.git/.svn/.hg/.DS_Store/Thumbs.db/__pycache__/.cache/.venv/venv/.next/.turbo`；
+  目录深度上限 `filesMaxDepth`（默认 4）、全投影条目上限 `filesMaxEntries`（默认 500，含知识库/产出）；
+  不读任何文件内容。目录遍历用 `realpath` 后的根并逐项做相对路径边界校验。
+- 路由 `POST /project-hub/files`（list / pin / unpin；写操作要求 `x-project-hub: 1`）：
+  支持 `query` / `sort`（name | time），返回 `entries / pinned / totals / matched`；
+  置顶按项目持久化在插件自己的 `projects/<id>/files.json`（不写 dsh-threads 存储）。
+- 前端：看板当前项目卡新增「文件 / Files」section（与「使用情况」并列），列出名称 / 时间 / 大小 / 来源徽标，
+  支持文件名搜索、按名称/时间排序、置顶/取消置顶、显示总文件数/总目录数/总大小；点文件名复制相对路径
+  （宿主没有打开文件 API，剪贴板不可用时显示路径；知识库条目不复制假路径）。文件名过长/条目达上限有提示。
+- 测试：`test/harness.mjs` 覆盖聚合投影、来源徽标、噪声跳过、符号链接逃逸、路径不泄露、搜索/排序、
+  置顶权限与持久化、深度/数量上限；`test/client-checks.mjs` 覆盖过滤排序/字节格式/置顶优先与源码接线。
+
+### P0-2 项目级自动记忆
+
+- 先只读核对了 desktop profile 的 `dsh-auto-memory@1.13.0`：它的「项目」作用域按会话 cwd 的
+  `projectKey(cwd)` 分目录（`$DSH_HOME/memory/<projectKey>/`），不是按 dsh-threads 的 projectId；
+  一个项目多文件夹/worktree 会对不上，因此**由本插件提供按 projectId 隔离的项目级记忆**，
+  不替换也不改动 dsh-auto-memory 的入口与工具。
+- 新增 `src/memory.js`：`<dataDir>/memories/<sanitized projectId>/MEMORY.md`（索引，工具写时自动重建）
+  + 每个记忆一个 `<name>.md`（frontmatter: name / description / updated + Markdown 正文）；
+  名称校验拒绝路径分隔符 / `..` / 保留名 MEMORY，单文件 40000 字、默认最多 50 个文件，原子写入。
+- 代理工具（`src/tools.js`，工具数 10 → 12）：`project_memory_write`（name / description? / text，同名更新）、
+  `project_memory_read`（给 name 读全文，省略则列本项目记忆）；命令 `/hub memory`、`/hub memory read <名称>`、
+  `/hub memory write <名称> | <描述> | <正文>`；`/hub doctor` 显示项目记忆数与索引预算；
+  `context_brief` 带上项目记忆索引。
+- 注入：`src/prompts.js` 新增 `project-hub/memory` section（主对话与每个讨论串都收到 MEMORY.md 索引，
+  预算 `memoryContextMaxChars` 默认 900；阅读/写入工具名在提示里写明）；同步 priming 也读索引。
+- 前端：项目设置「记忆」页在项目约定与 dsh-auto-memory 块之间新增「项目自动记忆 / Project auto memory」
+  列表（名称、描述、更新日期、大小），点「预览 / Preview」调 `POST /project-hub/memory` 展开文件原文；
+  原有项目约定编辑与 dsh-auto-memory 安装/启用/打开入口完整保留。未照搬 Claude 的「初始目标」字段。
+- 测试：`test/harness.mjs` 覆盖写/读/列表、磁盘文件格式、路径穿越拒绝、跨项目隔离、项目路由元数据与
+  预览路由、主对话/讨论串注入、`/hub memory` 命令与 `context_brief`；`test/client-checks.mjs` 覆盖记忆页
+  列表/预览按钮与路由调用。
+- **局限（如实）**：上游 `thread_report` / 会话结束没有暴露可挂的钩子，本版**没做**「结束时自动从对话提炼
+  并追加记忆」；自动的是索引重建与注入，写入由模型调用 `project_memory_write`、`/hub memory write` 或
+  将来的显式触发完成。dsh-auto-memory 的按 cwd 记忆与项目记忆是两套独立数据，互不迁移。
+
+### P0-3 已有会话/讨论串归入、移出、项目间移动（vendor dsh-threads 补丁）
+
+- 调查上游存储：`tables.projects[id].mainSessionId` 指向项目主对话；`tables.threads[sessionId]` 以会话 id 为键、
+  `mainSessionId` 指向所属项目主对话；普通会话在 threads 表里没有记录。`threads.*` RPC 在
+  `vendor/dsh-threads/dist/index.js` 的 `apiHandlers`。
+- 宿主补丁（`dist/index.js`，9 处 `[project-hub-move]` 标记，哈希钉在 vendor-checks）新增三个 RPC：
+  - `threads.adopt({ sessionId, projectId, title? })`：普通会话 → 目标项目讨论串。写入完整 thread 记录
+    （status idle、round null、worktree null、initiation user_asked，编号 = 目标项目最大编号 + 1）；
+    拒绝项目主对话、已是讨论串、运行/启动中会话、已归档目标项目。
+  - `threads.move({ id, projectId })`：讨论串换项目（改 mainSessionId、目标项目重新编号）；拒绝主对话、
+    同项目、运行/启动中、有未清理 worktree、已归档目标项目。
+  - `threads.detach({ id })`：删除 thread 记录，会话回到普通会话（没有「无项目讨论串」中间态）；拒绝运行/启动中、
+    有未清理 worktree；同时清掉主对话 inbox 里该讨论串的待投递 notes。
+  每次成功写完后调用 `projects.changed()`，上游立即按新角色装卸 `thread_report` 等工具；新增
+  `store.removeThread` 与中英文错误文案。
+- 客户端补丁（`scripts/sync-client.mjs` 的 PATCHES 12 → 14 条）：`ThreadPaneHeader` 的 `.dsht-pane-head`
+  加 `data-dsh-threads-thread`；vendored `apply()` 挂 `globalThis.__dshProjectHubThreadsChanged` 桥
+  （`threadsRevision.bump() + refreshProjects()`）供本包 RPC 成功后刷新讨论串列表/侧栏隐藏规则/项目计数。
+- 前端：会话「…」菜单新增「移至项目…」（`sidebar.workspaces.session.menu.item` 槽位，只对普通会话显示；
+  主对话与讨论串不显示）；讨论串面板头部（上游无行内 ⋮ 菜单）经 DOM 注入加「移至项目… / 移出项目」按钮；
+  选择目标项目的 plain-DOM 弹窗列出未归档的其它项目，成功后刷新看板、重建注入并打开目标主对话（移出则打开
+  原会话）。移出前有确认弹窗与失败提示。
+- 测试：新增 `test/vendor-rpc-checks.mjs`（loader + stub 宿主包，加载真实 vendored host）：adopt/move/detach
+  的记录变化、编号、工具安装/卸载、待投递 notes 清理、所有拒绝路径，以及插件 `ProjectRegistry` 的角色推导；
+  `test/vendor-checks.mjs` 改为同时钉 `dist/index.js` 上游原始/修补后哈希、9 处标记与三个 RPC 名；
+  `test/client-checks.mjs` 覆盖菜单资格、讨论串按钮注入幂等、文案与 RPC 接线；`npm test` 已包含新测试。
+- **局限（如实）**：移动/归入只改项目归属（角色、提示、工具、沙箱授权、看板分组），**不改会话已落盘的
+  cwd / DSH workspace**；有未清理 worktree 的讨论串拒绝移动/移出（分支属于原仓库）；项目主对话不能移动；
+  上游没有「待归入的无主讨论串」记录，讨论串移出后就是普通会话；讨论串列表行没有加菜单，动作放在打开
+  讨论串后的面板头部（操作区）与普通会话的「…」菜单。
+- 上游改动记录：`vendor/dsh-threads/VENDORED.md` 新增「宿主半边补丁」与补丁 13/14、哈希表、重同步重放步骤；
+  `THIRD_PARTY_NOTICES.md` 同步。
+
+- **真机验收修复（默认右栏约 404 CSS px 溢出）**：注入的「移至项目… / 移出项目」按钮不再塞进上游
+  `.dsht-pane-actions`，改为追加到 `.dsht-pane-head` 的独立整行可换行容器（`flex:1 1 100%` + `flex-wrap:wrap`）；
+  头部允许 `flex-wrap`，标题区保持 `min-width:0` + 省略号，原始操作区允许收缩/换行（顺序与语义不变）；
+  注入样式表带动窄屏 `@media (max-width:767px)` 规则，注入按钮带 `min-width:0` / `max-width:100%` /
+  `text-overflow:ellipsis`，默认宽度与 ~320px 下都不裁切、不叠字。回归断言见 `test/client-checks.mjs`。
+
+### DSH 0.3.0-rc.4 兼容修复（2026-12-21）
+
+- **根因**：DSH 0.3.0-rc.4 的 `@deepseek-ai/dsh-commands` 已移除 `./brand` 子路径（包的 `exports` 里没有它）。
+  vendored `vendor/dsh-threads/dist/index.js` 顶部原有 `import { CommandDefinitionId } from "@deepseek-ai/dsh-commands/brand"`，
+  会让整个讨论串宿主半边在 0.3.0-rc.4 上加载失败（`_load.log` 报 `Package subpath './brand' is not defined by "exports"`）；
+  本插件 `src/index.js` 也有一处 `try { await import("@deepseek-ai/dsh-commands/brand") } catch {}` 兜底。
+- **vendored 修复**：按上游 `@kyf-eng/dsh-threads@0.3.0` 的做法去掉那行 import，`definitionId` 直接写 `packageName`；
+  其余宿主补丁不变，修补后 `dist/index.js` sha256 仍为 `c33b0f72303117c2b6d0f1b760fd72460d490aa9d772150b142098e0ed171a66`。
+  `vendor/dsh-threads/VENDORED.md` 与 `THIRD_PARTY_NOTICES.md` 已记录这次兼容改动。
+- **本插件修复**：删掉 `src/index.js` 对已移除子路径的动态 import（不再留永远走 catch 的兜底）；
+  `src/command.js` 的 `registerHubCommand` 不再接收 brand helper，`/hub` 命令直接注册 `definitionId: "dsh-project-hub"`。
+  0.3.0-rc.4 的 `dsh-commands` 包根仍导出 `CommandDefinitionId`，但其运行时就是 `return id` 的恒等函数；直接写字符串与它等价，也少一个宿主依赖。
+- **测试同步**：`test/vendor-rpc-loader.mjs` 与 `test/vendor-rpc-stubs.mjs` 去掉已不存在的 `dsh-commands/brand` stub / `CommandDefinitionId` stub；
+  `test/vendor-checks.mjs` 断言 vendored host 不再包含 `@deepseek-ai/dsh-commands/brand` 且保留 `definitionId: packageName`；
+  `test/harness.mjs` 断言 `/hub` 注册的 `name === "hub"`、`definitionId === "dsh-project-hub"`，并扫描 `src/` 不再出现该子路径。
+- **版本范围**：`package.json` 的 `engines.dsh` 与 5 个可选 `@deepseek-ai/dsh-*` peerDependencies 从 `>=0.2.1-rc.2 <0.3.0`
+  放宽到 `>=0.2.1-rc.2 <0.4.0`；`peerDependenciesMeta` 仍全部 `optional: true`。0.3.0-rc.4 自带 `schemastery` 3.20.1、`zod` 4.6.6，
+  现有 `>=3.18.5 <4` / `^4.4.3` 已覆盖，未改动。`vendor/dsh-threads/package.json` 的同类范围同步放宽（仅版本字段）。
+  `README.md` / `README.en.md` 的要求、徽章与兼容段落同步写清 `>=0.2.1-rc.2 <0.4.0` 与实测版本。
+- **兼容审计（对照 0.3.0-rc.4 的 app.asar）**：全仓 `@deepseek-ai/*` 引用里，运行时实际加载的是
+  `@deepseek-ai/dsh-tools`（根）、`dsh-llm`（根：`boundContextSummary` / `createUserMessage`）、`dsh-subagent`（根：`finalAssistantOutput`）、
+  `dsh-storage-domain`（根：`defineDomain` / `domainTable`）、`@deepseek-ai/schemastery`（默认导出）、`dsh-client-ui-primitives`
+  （客户端 `require` 包根；0.3.0-rc.4 的升级指南明确浏览器里包根与 `/client` 拿到相同导出）与已移除的 `dsh-commands/brand`（本次去掉）。
+  宿主接口抽查仍在：`defineTool`、`commands.register(definition)`（含 `definitionId` / `input.hint` / `handler`）、
+  `ctx.tools.register(tool)`、`sessionQuery.observeSession(id, { projectionMode })`、`storageDomain.open/get`、`agent/created|status|disposed`。
+  升级指南 v0.2.3-alpha.2 的 `tool-registry-roots` 移除了 `register(tool, { when })`，但 0.3.0-rc.4 的 `ToolsService.register(tool)` 仍在，本插件用的正是单参数形式；
+  `ui-primitives` 包根在 Node 里是空 Host 入口，客户端仍走浏览器模块表。完整运行时行为以桌面版实测为准，未逐一做类型检查。
+
+### 验证
+
+- `npm test`（2026-12-21）：`test/harness.mjs`（含客户端检查）→ `test/vendor-checks.mjs`（含打包文件守卫与哈希）→
+  `test/vendor-rpc-checks.mjs` 全绿；`node test/spec-check.mjs` 通过（12 tools 的参数 DSL 合法）。
+- `node scripts/sync-client.mjs --check` 通过（内联块与 vendor + PATCHES 一致）；`git diff --check` 干净。
+- 真机验收（2026-12-16，`verify-0.6.0.md`）：看板「文件 / Files」区（统计、搜索、按时间排序、来源徽标、☆/★ 置顶并恢复 `files.json`）、
+  项目设置「记忆」页、普通会话「…」菜单「移至项目…」、以及看板 / 侧栏项目列表 / 讨论串列表 / 主对话回归均 PASS；
+  发现讨论串面板头部在默认右栏宽度溢出（「移出项目」被裁、标题被挤没）——已在 P0-3 末条修复并加 `test/client-checks.mjs` 布局回归断言，
+  修复后的真机复验未在本条目定稿前完成。
+- DSH 0.3.0-rc.4 桌面版（2026-12-21）：重启后插件加载、侧栏「项目」区恢复；
+  `~/.dsh/project-hub/_load.log` 第 6551 行 `2026-12-20T18:07:44.258Z vendored threads mounted: saved-but-not-enabled`。
+- 未做：0.3.0-rc.4 上三个新功能（文件中心 / 记忆预览 / 移动归入弹窗）的完整交互复验；
+  上述真机验收项以 `verify-0.6.0.md` 记录为准（该报告未注明 DSH 版本，验收发生在升级 0.3.0-rc.4 之前）。
+
 ## 0.5.3 — 2026-12-08
 
 **补丁版：修「自动已解决」自 0.5.1 起从未生效。**

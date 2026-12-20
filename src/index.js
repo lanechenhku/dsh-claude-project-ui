@@ -17,12 +17,15 @@ import {
   GOAL_ORDER,
   GOAL_SECTION,
   KB_SECTION,
+  MEMORY_ORDER,
+  MEMORY_SECTION,
   SECTION_ORDER,
   boardSectionText,
   digestSectionText,
   foldersSectionText,
   goalSectionText,
-  kbSectionText
+  kbSectionText,
+  memorySectionText
 } from "./prompts.js";
 import { addFolder, grantFolders, loadFolders, loadFoldersSync, removeFolder } from "./folders.js";
 import { defaultWorkspaceStorage, setMainFolder, setWorkspaceFolder } from "./mainfolder.js";
@@ -30,6 +33,8 @@ import { listWorkspaces, workspaceRows } from "./workspaces.js";
 import { loadSettings, saveSettings } from "./settings.js";
 import { kbChars, kbIndexText, loadKb, loadKbSync } from "./kb.js";
 import { addConvention, conventionsOf, removeConvention } from "./conventions.js";
+import { collectProjectFiles, filterProjectFiles, loadFilesState, setFilePinned } from "./files.js";
+import { loadMemories, memoryIndexText, memoryIndexTextSync, readMemory } from "./memory.js";
 import { usageSnapshot } from "./usage.js";
 import { boardContextText, boardView, convergeThreads, loadBoard, loadBoardSync } from "./board.js";
 import { digestText, eventsOf, loadNotes, loadNotesSync } from "./digest.js";
@@ -58,7 +63,7 @@ export const name = "dsh-claude-project-ui";
 // write reverts the change (see src/mainfolder.js). It is a core DSH service.
 export const inject = ["tools", "agents", "commands", "webServer", "storageDomain"];
 
-// Both helpers live in the DSH host. Resolve them defensively so the module also
+// defineTool lives in the DSH host. Resolve it defensively so the module also
 // loads outside the host (tests, tooling) instead of failing at import time.
 let defineTool = (spec) => spec;
 try {
@@ -68,13 +73,11 @@ try {
   // not running inside the host
 }
 
-let commandDefinitionId = (value) => value;
-try {
-  const mod = await import("@deepseek-ai/dsh-commands/brand");
-  if (typeof mod.CommandDefinitionId === "function") commandDefinitionId = mod.CommandDefinitionId;
-} catch {
-  // not running inside the host
-}
+// DSH 0.3.0-rc.4 removed the ./brand subpath of @deepseek-ai/dsh-commands. The
+// root package still exports CommandDefinitionId, but it is a pure identity
+// function (`return id`), so the command registers the plain string directly
+// (same as the vendored dsh-threads host half). No host import is needed for a
+// brand marker.
 
 const REFRESH_MS = 10000;
 
@@ -309,6 +312,10 @@ export async function apply(ctx, config) {
   // carries the *current* project's conventions and usage, and the dialog can be
   // opened from any project's ⋮ menu.
   const PROJECT_ROUTE = "/project-hub/project";
+  // P0-1: read-only project file center (list + pin state).
+  const FILES_ROUTE = "/project-hub/files";
+  // P0-2: project-level auto memory preview (read-only; writes go through tools).
+  const MEMORY_ROUTE = "/project-hub/memory";
   const THREADS_INSTALL_ROUTE = "/project-hub/threads-install";
   // One click: disable the OTHER copy (never ours), through DSH's plugin manager.
   const THREADS_DISABLE_ROUTE = "/project-hub/threads-disable";
@@ -876,6 +883,7 @@ export async function apply(ctx, config) {
             const threads = await registry.threadsOf(project.id);
             const kb = await loadKb(store, project.id);
             const folders = await loadFolders(store, project.id);
+            const memory = await loadMemories(store, project.id);
             const usage = await usageSnapshot(store, project.id, threads, {
               query: runtime.sessionQuery(),
               controller: runtime.sessionController()
@@ -897,6 +905,8 @@ export async function apply(ctx, config) {
               },
               conventions: conventionsOf(kb),
               kb: { count: kb.docs.length, chars: kbChars(kb) },
+              // Project-level auto memory metadata (P0-2): files are read on preview.
+              memory: { count: memory.entries.length, entries: memory.entries },
               // The goal status line says how many threads the section reaches.
               threads: threads.length,
               usage,
@@ -924,7 +934,121 @@ export async function apply(ctx, config) {
     breadcrumb("project route failed: " + String(error));
   }
 
+  // ---- P0-1: project file center (read-only listing + per-project pins) ----
+  try {
+    const webServer = ctx.webServer;
+    if (webServer !== undefined && webServer !== null && typeof webServer.register === "function") {
+      const off = webServer.register({
+        kind: "exact",
+        path: FILES_ROUTE,
+        handler: async (req, res) => {
+          const reply = (status, payload) => {
+            res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify(payload));
+          };
+          try {
+            if (req.method !== "POST") return reply(405, { ok: false, error: "只支持 POST" });
+            const raw = await readBody(req);
+            const body = JSON.parse(raw.length > 0 ? raw : "{}");
+            const action = String(body.action ?? "");
+            const projectId = typeof body.projectId === "string" ? body.projectId.trim() : "";
+            const projects = await registry.projects();
+            const project = projects.find((candidate) => candidate.id === projectId);
+            if (project === undefined) return reply(404, { ok: false, error: "没有这个项目" });
+            if (action === "pin" || action === "unpin") {
+              if (req.headers["x-project-hub"] !== "1") return reply(403, { ok: false, error: "缺少 x-project-hub 请求头" });
+              const state = await setFilePinned(store, project.id, body.id, action === "pin");
+              return reply(200, { ok: true, projectId: project.id, pinned: state.pinned });
+            }
+            if (action !== "" && action !== "list") return reply(400, { ok: false, error: "action 只能是 list / pin / unpin" });
+            const [folders, kb, threads, state] = await Promise.all([
+              loadFolders(store, project.id),
+              loadKb(store, project.id),
+              registry.threadsOf(project.id),
+              loadFilesState(store, project.id)
+            ]);
+            const result = await collectProjectFiles({
+              project,
+              extraFolders: folders.folders,
+              upstreamFolders: project.extraFolders ?? [],
+              kb,
+              threads,
+              maxDepth: resolved.filesMaxDepth,
+              maxEntries: resolved.filesMaxEntries
+            });
+            const query = typeof body.query === "string" ? body.query : "";
+            const sort = body.sort === "time" ? "time" : "name";
+            const entries = filterProjectFiles(result.entries, { query, sort, pinned: state.pinned });
+            return reply(200, {
+              ok: true,
+              projectId: project.id,
+              generatedAt: new Date().toISOString(),
+              entries,
+              pinned: state.pinned,
+              totals: result.totals,
+              matched: entries.length,
+              query,
+              sort
+            });
+          } catch (error) {
+            reply(400, { ok: false, error: String(error?.message ?? error) });
+          }
+        }
+      });
+      if (typeof off === "function") ctx.effect?.(() => off, "dsh-claude-project-ui: files route");
+      info("project files route at " + FILES_ROUTE);
+      breadcrumb("files route registered at " + FILES_ROUTE);
+    }
+  } catch (error) {
+    warn("cannot register the files route: " + String(error));
+    breadcrumb("files route failed: " + String(error));
+  }
 
+  // ---- P0-2: project-level auto memory (read-only preview route) ----
+  try {
+    const webServer = ctx.webServer;
+    if (webServer !== undefined && webServer !== null && typeof webServer.register === "function") {
+      const off = webServer.register({
+        kind: "exact",
+        path: MEMORY_ROUTE,
+        handler: async (req, res) => {
+          const reply = (status, payload) => {
+            res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify(payload));
+          };
+          try {
+            if (req.method !== "POST") return reply(405, { ok: false, error: "只支持 POST" });
+            const raw = await readBody(req);
+            const body = JSON.parse(raw.length > 0 ? raw : "{}");
+            const projectId = typeof body.projectId === "string" ? body.projectId.trim() : "";
+            const projects = await registry.projects();
+            const project = projects.find((candidate) => candidate.id === projectId);
+            if (project === undefined) return reply(404, { ok: false, error: "没有这个项目" });
+            const name = typeof body.name === "string" ? body.name.trim() : "";
+            if (name.length === 0) {
+              const listed = await loadMemories(store, project.id);
+              return reply(200, { ok: true, projectId: project.id, entries: listed.entries });
+            }
+            try {
+              const record = await readMemory(store, project.id, name);
+              return reply(200, { ok: true, projectId: project.id, ...record });
+            } catch (error) {
+              const message = String(error?.message ?? error);
+              return reply(message.includes("没有这条项目记忆") ? 404 : 400, { ok: false, error: message });
+            }
+          } catch (error) {
+            reply(400, { ok: false, error: String(error?.message ?? error) });
+          }
+        }
+      });
+      if (typeof off === "function") ctx.effect?.(() => off, "dsh-claude-project-ui: memory route");
+      info("project memory route at " + MEMORY_ROUTE);
+      breadcrumb("memory route registered at " + MEMORY_ROUTE);
+    }
+  } catch (error) {
+    warn("cannot register the memory route: " + String(error));
+    breadcrumb("memory route failed: " + String(error));
+  }
 
   // ---- one click: disable the upstream copy (never ours) ----
   //
@@ -1217,11 +1341,12 @@ export async function apply(ctx, config) {
           warn("cannot converge thread reports: " + String(error))
         );
       }
-      const [kb, board, digest, folders] = await Promise.all([
+      const [kb, board, digest, folders, memoryIndex] = await Promise.all([
         loadKb(store, role.project.id),
         loadBoard(store, role.project.id),
         loadNotes(store, role.project.id),
-        loadFolders(store, role.project.id)
+        loadFolders(store, role.project.id),
+        memoryIndexText(store, role.project.id, resolved.memoryContextMaxChars)
       ]);
       const view = boardView(role.project, threads, board, { all: currentPreferences().showResolvedThreads === true });
       textCache.set(sessionId, {
@@ -1229,6 +1354,7 @@ export async function apply(ctx, config) {
         // to every thread, not just the main conversation (src/prompts.js).
         goal: goalSectionText(role.project.goal, role.kind),
         kb: kbSectionText(kbIndexText(kb, resolved.knowledgeIndexMaxChars, resolved.kbIndexMaxDocs), role.kind),
+        memory: memorySectionText(memoryIndex, role.kind),
         folders: foldersSectionText(folders.folders, resolved.foldersContextMaxChars),
         board: boardSectionText(boardContextText(view, resolved.boardContextMaxChars), role.kind),
         digest: digestSectionText(digestText(eventsOf(threads, digest.notes), resolved.digestContextMaxChars), role.kind)
@@ -1251,10 +1377,12 @@ export async function apply(ctx, config) {
       const board = loadBoardSync(store, role.project.id);
       const digest = loadNotesSync(store, role.project.id);
       const folders = loadFoldersSync(store, role.project.id);
+      const memoryIndex = memoryIndexTextSync(store, role.project.id, resolved.memoryContextMaxChars);
       const view = boardView(role.project, threads, board, { all: currentPreferences().showResolvedThreads === true });
       textCache.set(sessionId, {
         goal: goalSectionText(role.project.goal, role.kind),
         kb: kbSectionText(kbIndexText(kb, resolved.knowledgeIndexMaxChars, resolved.kbIndexMaxDocs), role.kind),
+        memory: memorySectionText(memoryIndex, role.kind),
         folders: foldersSectionText(folders.folders, resolved.foldersContextMaxChars),
         board: boardSectionText(boardContextText(view, resolved.boardContextMaxChars), role.kind),
         digest: digestSectionText(digestText(eventsOf(threads, digest.notes), resolved.digestContextMaxChars), role.kind)
@@ -1283,6 +1411,13 @@ export async function apply(ctx, config) {
           name: KB_SECTION,
           order: SECTION_ORDER,
           text: () => textCache.get(sessionId)?.kb ?? ""
+        })
+      );
+      disposers.push(
+        scope.systemPrompt.section({
+          name: MEMORY_SECTION,
+          order: MEMORY_ORDER,
+          text: () => textCache.get(sessionId)?.memory ?? ""
         })
       );
       disposers.push(
@@ -1453,7 +1588,7 @@ export async function apply(ctx, config) {
   );
 
   try {
-    registerHubCommand(ctx, runtime, commandDefinitionId);
+  registerHubCommand(ctx, runtime);
   } catch (error) {
     warn("could not register /hub: " + String(error));
   }

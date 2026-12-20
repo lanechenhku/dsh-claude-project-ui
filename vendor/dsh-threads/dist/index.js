@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { isAbsolute, join } from "node:path";
-import { CommandDefinitionId } from "@deepseek-ai/dsh-commands/brand";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -130,7 +129,18 @@ const zh = {
 	toolNotSent: (reason) => `没有发送：${reason}`,
 	toolReported: "回报已记录，结束本轮时会发给主对话。现在用一两句话结束回复，不要再调用工具。",
 	toolProposed: (titles) => `已把 ${titles.length} 个提议放进输入框上方的卡片：${titles.map((title) => `「${title}」`).join("、")}。用户勾选后才会开讨论串；不要等待，也不要在回复里重复列出。`,
-	toolNotProposed: (reason) => `没有提议：${reason}`
+	toolNotProposed: (reason) => `没有提议：${reason}`,
+	/* [project-hub-move] */
+	moveMain: "项目主对话不能移动，也不能归入别的项目。",
+	moveThreadExists: "这个会话已经是讨论串了，请用「移至项目」移动它。",
+	moveThreadMissing: "找不到这个讨论串。",
+	moveRunning: "讨论串还在运行，先停止它再移动或移出。",
+	moveWorktree: (branch) => `这条讨论串有 worktree（分支 ${branch}），先合并或清理 worktree 再移动或移出。`,
+	moveSame: "它已经在这个项目里了。",
+	moveTargetArchived: "目标项目已归档，先取消归档再移入。",
+	moveTitle: "讨论串",
+	moveAdoptRunning: "这段会话正在运行，等它停下再归入项目。",
+	moveNoTitle: "未命名会话"
 };
 const en = {
 	notAProject: "Only a project's main conversation can open threads. Create a project under \"Projects\" in the sidebar, or choose \"Make project\" in the conversation's menu.",
@@ -247,7 +257,18 @@ const en = {
 	toolNotSent: (reason) => `Not sent: ${reason}`,
 	toolReported: "Report recorded; it goes to the main conversation when this round ends. Finish your reply in a sentence or two and call no more tools.",
 	toolProposed: (titles) => `Put ${titles.length} suggestion(s) in the card above the composer: ${titles.map((title) => `"${title}"`).join(", ")}. Threads open only when the user picks them; do not wait, and do not list them again in your reply.`,
-	toolNotProposed: (reason) => `No suggestions made: ${reason}`
+	toolNotProposed: (reason) => `No suggestions made: ${reason}`,
+	/* [project-hub-move] */
+	moveMain: "A project's main conversation cannot be moved or adopted into another project.",
+	moveThreadExists: "This session is already a thread; use Move to project to move it.",
+	moveThreadMissing: "Thread not found.",
+	moveRunning: "The thread is still running; stop it before moving or detaching it.",
+	moveWorktree: (branch) => `This thread has a worktree (branch ${branch}); merge or clean up the worktree before moving or detaching it.`,
+	moveSame: "It is already in this project.",
+	moveTargetArchived: "The target project is archived; unarchive it first.",
+	moveTitle: "Thread",
+	moveAdoptRunning: "This session is running; wait for it to stop before adopting it into a project.",
+	moveNoTitle: "Untitled session"
 };
 const dictionaries = {
 	zh,
@@ -589,6 +610,16 @@ const pinInput = z.object({
 	pinned: z.boolean()
 });
 const idInput = z.object({ id: z.string() });
+/* [project-hub-move] move an existing session into a project / between projects. */
+const adoptInput = z.object({
+	sessionId: z.string(),
+	projectId: z.string(),
+	title: z.string().optional()
+});
+const moveInput = z.object({
+	id: z.string(),
+	projectId: z.string()
+});
 const mainInput = z.object({ mainSessionId: z.string() });
 const proposalsInput = z.object({
 	mainSessionId: z.string(),
@@ -670,6 +701,20 @@ function apiHandlers(deps) {
 		if (thread === void 0) throw new ProjectError(msg().threadNotFound);
 		return thread;
 	};
+	/* [project-hub-move] helpers for threads.adopt / threads.move / threads.detach. */
+	const nextThreadNumber = (mainSessionId) => Math.max(0, ...deps.threads().filter((t) => t.mainSessionId === mainSessionId).map((t) => Number(t.n) || 0)) + 1;
+	const assertThreadIdle = (thread) => {
+		if (thread.status === "running" || thread.status === "starting") throw new ProjectError(msg().moveRunning);
+	};
+	const activeWorktree = (thread) => thread.worktree !== null && thread.worktree !== void 0 && thread.worktree.removed !== true;
+	const dropQueuedNotes = async (threadId) => {
+		if (typeof deps.mains !== "function" || typeof deps.putMain !== "function") return;
+		for (const main of deps.mains()) {
+			if (!Array.isArray(main.pendingNotes)) continue;
+			const kept = main.pendingNotes.filter((note) => note === null || typeof note !== "object" || note.threadId !== threadId);
+			if (kept.length !== main.pendingNotes.length) await deps.putMain({ ...main, pendingNotes: kept });
+		}
+	};
 	return {
 		ping: () => ({
 			ok: true,
@@ -725,6 +770,76 @@ function apiHandlers(deps) {
 		"threads.stop": async (payload) => summarize(await manager.stop(parse(idInput, payload).id)),
 		"threads.archive": async (payload) => summarize(await manager.setArchived(parse(idInput, payload).id, true)),
 		"threads.unarchive": async (payload) => summarize(await manager.setArchived(parse(idInput, payload).id, false)),
+		/* [project-hub-move] turn an existing ordinary session into a thread of a project. */
+		"threads.adopt": async (payload) => {
+			const { sessionId, projectId, title } = parse(adoptInput, payload);
+			const target = projects.require(projectId);
+			if (target.archived) throw new ProjectError(msg().moveTargetArchived);
+			if (projects.ofMain(sessionId) !== void 0) throw new ProjectError(msg().moveMain);
+			if (manager.isThread(sessionId)) throw new ProjectError(msg().moveThreadExists);
+			const status = typeof deps.agentStatus === "function" ? deps.agentStatus(sessionId) : void 0;
+			if (status === "running" || status === "starting") throw new ProjectError(msg().moveAdoptRunning);
+			const at = new Date().toISOString();
+			const cleanTitle = truncate(String(title ?? "").trim(), 60) || msg().moveNoTitle;
+			const thread = {
+				id: sessionId,
+				mainSessionId: target.mainSessionId,
+				n: nextThreadNumber(target.mainSessionId),
+				title: cleanTitle,
+				task: "",
+				initiation: "user_asked",
+				status: "idle",
+				resolved: false,
+				archived: false,
+				round: null,
+				userMessages: [],
+				roundStartSeq: null,
+				roundStartedAt: null,
+				lastReport: null,
+				error: null,
+				worktree: null,
+				reminder: null,
+				stopped: false,
+				lastRound: null,
+				late: false,
+				createdAt: at,
+				updatedAt: at
+			};
+			await deps.putThread(thread);
+			projects.changed();
+			return summarize(thread);
+		},
+		/* [project-hub-move] move a thread to another project (new number there). */
+		"threads.move": async (payload) => {
+			const { id, projectId } = parse(moveInput, payload);
+			const thread = requireThread(id);
+			const target = projects.require(projectId);
+			if (target.archived) throw new ProjectError(msg().moveTargetArchived);
+			if (projects.ofMain(id) !== void 0) throw new ProjectError(msg().moveMain);
+			if (thread.mainSessionId === target.mainSessionId) throw new ProjectError(msg().moveSame);
+			assertThreadIdle(thread);
+			if (activeWorktree(thread)) throw new ProjectError(msg().moveWorktree(thread.worktree.branch));
+			const next = {
+				...thread,
+				mainSessionId: target.mainSessionId,
+				n: nextThreadNumber(target.mainSessionId),
+				updatedAt: new Date().toISOString()
+			};
+			await deps.putThread(next);
+			projects.changed();
+			return summarize(next);
+		},
+		/* [project-hub-move] detach a thread: delete its record, keep the session as an ordinary conversation. */
+		"threads.detach": async (payload) => {
+			const { id } = parse(idInput, payload);
+			const thread = requireThread(id);
+			assertThreadIdle(thread);
+			if (activeWorktree(thread)) throw new ProjectError(msg().moveWorktree(thread.worktree.branch));
+			await deps.removeThread(id);
+			await dropQueuedNotes(id);
+			projects.changed();
+			return { ok: true, id };
+		},
 		/** Ids of every resolved thread; the client locks their composers. */
 		"threads.resolved": () => projectThreads().filter((t) => t.resolved).map((t) => t.id),
 		/** Which sessions are threads and which are project main conversations (sidebar row badges). */
@@ -1730,7 +1845,7 @@ var ThreadManager = class {
 */
 function registerThreadCommand(ctx, manager, packageName) {
 	ctx.commands.register({
-		definitionId: CommandDefinitionId(packageName),
+		definitionId: packageName,
 		name: "thread",
 		description: "Open a thread / 开一个讨论串: /thread [-w] <task>; /thread stop <n>; /thread cleanup",
 		input: { hint: "[-w] <task> | stop <n> | cleanup" },
@@ -2696,6 +2811,10 @@ async function openStore(storageDomain) {
 		threads: () => values(threads),
 		threadsOf: (mainSessionId) => values(threads).filter((t) => t.mainSessionId === mainSessionId).sort(byNumber),
 		putThread: (record) => threads.put(record.id, record),
+		/* [project-hub-move] detaching a thread deletes the record; the session stays. */
+		removeThread: async (id) => {
+			await threads.delete(id);
+		},
 		main: (id) => mains.get(id) ?? emptyMain(id),
 		mains: () => values(mains),
 		putMain: (record) => mains.put(record.id, record),
@@ -2761,6 +2880,12 @@ async function apply(ctx, config) {
 			threadsOf: (mainSessionId) => store.threadsOf(mainSessionId),
 			thread: (id) => store.thread(id),
 			threads: () => store.threads(),
+			/* [project-hub-move] writers and lookups for threads.adopt / threads.move / threads.detach. */
+			putThread: (record) => store.putThread(record),
+			removeThread: (id) => store.removeThread(id),
+			mains: () => store.mains(),
+			putMain: (record) => store.putMain(record),
+			agentStatus: (id) => ctx.agents.get(id)?.status,
 			plugin: {
 				name: name$1,
 				version

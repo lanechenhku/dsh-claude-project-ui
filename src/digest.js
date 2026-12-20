@@ -80,7 +80,7 @@ export function digestText(events, maxChars) {
 }
 
 /** The brief a lead can paste into `thread_open.task`; also what a thread sees on start. */
-export function briefText({ project, kbIndex, view, events, maxChars }) {
+export function briefText({ project, kbIndex, memoryIndex, view, events, maxChars }) {
   const parts = [];
   parts.push("# 项目上下文 · " + project.title);
   if (project.folder.length > 0) parts.push("目录：" + project.folder);
@@ -92,6 +92,10 @@ export function briefText({ project, kbIndex, view, events, maxChars }) {
   if (kbIndex.length > 0) {
     parts.push("");
     parts.push(kbIndex);
+  }
+  if (typeof memoryIndex === "string" && memoryIndex.length > 0) {
+    parts.push("");
+    parts.push("## 项目记忆\n" + memoryIndex);
   }
   if (events.length > 0) {
     parts.push("");

@@ -3,6 +3,7 @@ import { addNote, digestText, eventsOf, loadNotes } from "./digest.js";
 import { addDoc, kbIndexText, loadKb, searchKb } from "./kb.js";
 import { boardContextText, boardText, boardView, convergeThreads, loadBoard, addTask, removeTask, updateTask } from "./board.js";
 import { addFolder, loadFolders, removeFolder } from "./folders.js";
+import { loadMemories, memoryIndexText, readMemory, writeMemory } from "./memory.js";
 import { defaultWorkspaceStorage, setMainFolder } from "./mainfolder.js";
 import { composeBrief } from "./tools.js";
 import { foldersSectionText } from "./prompts.js";
@@ -25,6 +26,8 @@ const USAGE = [
   "  /hub folders add <路径>  挂载一个辅助文件夹（绝对路径或 ~/ 开头）",
   "  /hub folders rm <路径>   移除一个辅助文件夹",
   "  /hub folder             看项目主文件夹；/hub folder <路径> 切换（当前对话不动，重启后新会话才用新目录）",
+  "  /hub memory             列出本项目自动记忆；/hub memory read <名称> 读全文",
+  "  /hub memory write <名称> | <描述> | <正文>  写或更新一条项目记忆",
   "  /hub add <标题> | <正文>  加一篇知识库文档（正文可省略，之后用 kb_add 补）"
 ].join("\n");
 
@@ -51,12 +54,12 @@ export function splitOperations(rawInput) {
   return ops.slice(0, MAX_OPS);
 }
 
-export function registerHubCommand(ctx, runtime, commandDefinitionId) {
+export function registerHubCommand(ctx, runtime) {
   ctx.commands.register({
-    definitionId: commandDefinitionId("dsh-project-hub"),
+    definitionId: "dsh-project-hub",
     name: "hub",
-    description: "项目共享知识库、跨讨论串看板、文件夹（辅助挂载 + 主文件夹切换）与上下文简报：/hub status|board|task|done|rm|kb|brief|note|folders|folder|add|doctor",
-    input: { hint: "status | board [--all] | task <title> | done <id> | rm <id> | kb [query] | brief | note <text> | folders [add|rm <path>] | folder [<path>] | add <title> | doctor" },
+    description: "项目共享知识库、跨讨论串看板、项目自动记忆、文件夹（辅助挂载 + 主文件夹切换）与上下文简报：/hub status|board|task|done|rm|kb|memory|brief|note|folders|folder|add|doctor",
+    input: { hint: "status | board [--all] | task <title> | done <id> | rm <id> | kb [query] | memory [read|write <name>] | brief | note <text> | folders [add|rm <path>] | folder [<path>] | add <title> | doctor" },
     handler: async ({ agent, rawInput }) => {
       const role = await runtime.registry.roleOf(agent.id).catch(() => null);
       if (role === null || role.project === null) {
@@ -134,6 +137,8 @@ async function run(runtime, role, operation) {
           text: [`知识库 ${kb.docs.length} 篇`].concat(kb.docs.map((doc) => `- [${doc.id}] ${doc.title} · ${doc.text.length} 字`)).join("\n")
         };
       }
+      case "memory":
+        return await memoryCommand(runtime, project, tail);
       case "brief":
         return { kind: "success", text: await composeBrief(runtime, project, role.kind) };
       case "note": {
@@ -206,6 +211,36 @@ async function mainFolderCommand(runtime, project, tail) {
       "当前这个对话仍留在原目录；重启 DSH 之后新建的会话和讨论串才用新目录。",
       result.backups.length > 0 ? "备份：" + result.backups.join("、") : ""
     ].filter((line) => line.length > 0).join("\n")
+  };
+}
+
+/** `/hub memory`: list project memories, read one, or write one (`name | description | text`). */
+async function memoryCommand(runtime, project, tail) {
+  const read = tail.match(/^read\s+([\s\S]+)$/i);
+  if (read !== null) {
+    const record = await readMemory(runtime.store, project.id, read[1].trim());
+    return { kind: "success", text: `[${record.name}] ${record.description} · ${record.updatedAt ?? ""}\n\n${record.body}` };
+  }
+  const write = tail.match(/^write\s+([\s\S]+)$/i);
+  if (write !== null) {
+    const parts = write[1].split("|");
+    const name = (parts[0] ?? "").trim();
+    const description = parts.length >= 3 ? (parts[1] ?? "").trim() : "";
+    const text = (parts.length >= 3 ? parts.slice(2).join("|") : parts.slice(1).join("|")).trim();
+    const record = await writeMemory(runtime.store, project.id, { name, description, text }, { maxFiles: runtime.config.maxMemoryFiles });
+    return { kind: "success", text: `已写入项目记忆 ${record.name}.md（${record.text.length} 字）；索引已更新。` };
+  }
+  if (tail.length > 0) return { kind: "error", text: "用法：/hub memory | /hub memory read <名称> | /hub memory write <名称> | <描述> | <正文>" };
+  const { entries } = await loadMemories(runtime.store, project.id);
+  if (entries.length === 0) {
+    return { kind: "success", text: "本项目还没有自动记忆：用 project_memory_write 工具或 /hub memory write <名称> | <描述> | <正文> 写一条。" };
+  }
+  return {
+    kind: "success",
+    text: ["项目记忆 " + entries.length + " 条："]
+      .concat(entries.map((entry) => `- ${entry.name} · ${entry.description} · ${entry.updatedAt ?? ""} · ${entry.size} B`))
+      .concat(["用 /hub memory read <名称> 或 project_memory_read 读全文。"])
+      .join("\n")
   };
 }
 
@@ -286,12 +321,13 @@ async function doctor(runtime, role) {
     `dsh-threads 存储：${storage} ${mark(storageOk)}` + (storageOk ? ` (${(storageSize / 1024).toFixed(0)} KB)` : "（读不到）")
   );
 
-  const [threads, kb, board, notes, folders] = await Promise.all([
+  const [threads, kb, board, notes, folders, memory] = await Promise.all([
     runtime.registry.threadsOf(project.id),
     loadKb(runtime.store, project.id),
     loadBoard(runtime.store, project.id),
     loadNotes(runtime.store, project.id),
-    loadFolders(runtime.store, project.id)
+    loadFolders(runtime.store, project.id),
+    loadMemories(runtime.store, project.id)
   ]);
 
   const open = threads.filter((thread) => thread.resolved !== true && thread.archived !== true).length;
@@ -308,17 +344,19 @@ async function doctor(runtime, role) {
   const kbChars = kb.docs.reduce((sum, doc) => sum + doc.text.length, 0);
   const kbOk = kb.docs.length <= config.maxDocs && kbChars <= config.maxKnowledgeChars;
   lines.push(`知识库：${kb.docs.length}/${config.maxDocs} 篇 · ${kbChars}/${config.maxKnowledgeChars} 字 ${mark(kbOk)}`);
+  lines.push(`项目记忆：${memory.entries.length}/${config.maxMemoryFiles} 个（memories/<projectId>/MEMORY.md）`);
 
   const kbInject = kbIndexText(kb, config.knowledgeIndexMaxChars, config.kbIndexMaxDocs ?? 3).length;
+  const memoryInject = (await memoryIndexText(runtime.store, project.id, config.memoryContextMaxChars)).length;
   const boardInject = boardContextText(
     boardView(project, threads, board, { all: config.hideResolvedThreads !== true }),
     config.boardContextMaxChars
   ).length;
   const digestInject = digestText(eventsOf(threads, notes.notes), config.digestContextMaxChars).length;
   const foldersInject = foldersSectionText(folders.folders, config.foldersContextMaxChars).length;
-  const total = kbInject + boardInject + digestInject + foldersInject;
+  const total = kbInject + boardInject + digestInject + foldersInject + memoryInject;
   lines.push(
-    `每轮注入：知识 ${kbInject} + 看板 ${boardInject} + 进展 ${digestInject} + 文件夹 ${foldersInject} = ${total} 字符 ${mark(total <= 1800)}`
+    `每轮注入：知识 ${kbInject} + 看板 ${boardInject} + 进展 ${digestInject} + 文件夹 ${foldersInject} + 记忆 ${memoryInject} = ${total} 字符 ${mark(total <= 2700)}`
   );
   lines.push(
     `开关：hideResolvedThreads=${config.hideResolvedThreads} · autoConvergeReports=${config.autoConvergeReports} · 笔记 ${notes.notes.length}/${config.maxNotes}`

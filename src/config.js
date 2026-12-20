@@ -18,6 +18,14 @@ export const DEFAULTS = {
   boardContextMaxChars: 700,
   /** How many auxiliary folders a project may mount on top of its main folder. */
   maxExtraFolders: 8,
+  /** Project file center: directory depth limit (root children = 1). */
+  filesMaxDepth: 4,
+  /** Project file center: total entry cap across every mounted root. */
+  filesMaxEntries: 500,
+  /** Cap for the injected project-memory index (MEMORY.md), in characters. */
+  memoryContextMaxChars: 900,
+  /** How many project-memory files one project may hold. */
+  maxMemoryFiles: 50,
   /** Cap for the injected auxiliary-folder list, in characters. */
   foldersContextMaxChars: 600,
   /** Cap for the injected progress digest, in characters. */

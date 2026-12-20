@@ -8,7 +8,7 @@ Projects, threads, tasks and token usage on one sidebar board.
 
 [![npm](https://img.shields.io/npm/v/dsh-claude-project-ui?color=cb3837&label=npm)](https://www.npmjs.com/package/dsh-claude-project-ui)
 [![npm downloads](https://img.shields.io/npm/dt/dsh-claude-project-ui?label=downloads)](https://www.npmjs.com/package/dsh-claude-project-ui)
-[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.1--rc.2%20%3C0.3.0-4b6bfb)](#install)
+ [![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.1--rc.2%20%3C0.4.0-4b6bfb)](#install)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![中文 / English](https://img.shields.io/badge/UI-中文%20%2F%20English-555)
 
@@ -32,12 +32,15 @@ right sidebar and puts it all on one page:
 - 📊 **Per-thread token usage**: uncached input / output / cache read / cache write, plus each thread's share of the project, so you see who is burning tokens.
 - 🧹 **Auto-resolve idle threads**: finished threads with no activity for N days (3 by default, 1–30) move to Resolved on their own; a new message brings them back.
 - 📁 **Many folders per project**: mount up to 8 extra directories (OS folder chooser), registered as writable sandbox roots for every session.
-- 🧠 **Context, injected for you**: project goal, conventions, a board snapshot and recent progress ride along with every new thread's first step.
+- 🧠 **Context, injected for you**: project goal, conventions, the project auto-memory index, a board snapshot and recent progress ride along with every new thread's first step.
+- 🗂 **Project file center**: one read-only list over the main folder, auxiliary folders, knowledge base and thread outputs — search by name, sort by name/time, pin, click a name to copy its relative path; no absolute machine paths.
+- 🧠 **Project-level auto memory**: isolated per project under `memories/<projectId>/` in this plugin's data directory (`MEMORY.md` index + one file per memory); agents write/read with `project_memory_write` / `project_memory_read`; the main conversation and every thread get the index; preview it in the project settings Memory tab.
+- 🔀 **Adopt / move / detach existing sessions and threads**: an ordinary session's "…" menu gets "Move to project…" to adopt it as a thread; the thread pane header gets "Move to project… / Remove from project"; main conversations cannot move, running or worktree threads are refused.
 - 🌐 **Bilingual, settings in the panel**: follows DSH's language live, or lock it to 中文 / English.
 
 ## Install
 
-Requires DeepSeek Harness `>=0.2.1-rc.2 <0.3.0` (verified on DSH 0.2.2 desktop).
+Requires DeepSeek Harness `>=0.2.1-rc.2 <0.4.0` (verified on DSH 0.2.2 desktop and DSH 0.3.0-rc.4 desktop).
 
 - **Desktop app**: **Settings → Plugins → Marketplace**, search `dsh-claude-project-ui`, install, then **quit DSH completely and start it again**.
 - **`web` / `tui` / custom profiles**:
@@ -103,21 +106,23 @@ scope. Evidence: [`docs/vendoring-feasibility.md`](docs/vendoring-feasibility.md
 ## Compared with upstream `@kyf-eng/dsh-threads`
 
 **Upstream is built into this package — the two are not an either/or choice.** The left column is upstream
-0.2.0 as published; the right column is this package 0.5.1 (the bundled copy plus this plugin). Everything on
+0.2.0 as published; the right column is this package 0.6.0 (the bundled copy plus this plugin). Everything on
 the right is added or changed on top of upstream; where the capability itself is upstream's, the row says so.
 
-| Capability | Upstream `@kyf-eng/dsh-threads` 0.2.0 | This package `dsh-claude-project-ui` 0.5.1 |
+| Capability | Upstream `@kyf-eng/dsh-threads` 0.2.0 | This package `dsh-claude-project-ui` 0.6.0 |
 |---|---|---|
 | Project board tab | — (only a Threads panel on the right) | ✅ one sidebar board: current project card, goal, folders, threads, tasks, other projects; the same data as `/hub board` and `board_list` |
 | Sidebar order | pinned first, the rest by recent activity; pinned rows are re-sorted too, and ties return 0 (input order) | pinned keep the host's relative order, the rest by recent activity, ties broken by title→id (the board's own `activity` rule) |
 | Collapse | 8 rows + "Show N more"; the section collapses; state kept in the browser — but the section is capped at 42% and the list scrolls itself, and the sidebar wheel is not forwarded to it, so rows below 42% are neither visible nor reachable | the same 8 + show more / show less; the 42% cap is gone and the list is `overflow:visible`, so it scrolls with the column; placed into `regionArea` on 0.2.2's sidebar grid (no more 4px-track collapse) |
 | Settings tabs | General / Memory / Usage (3) | General / Memory / Environment / Usage (4; Environment holds the main folder and the extra folders) |
-| Auto-memory entry | — | detects `dsh-auto-memory`: Install / Enable / Open memory; an entry point only, it never implements memory |
+| Auto-memory entry | — | keeps the `dsh-auto-memory` probe (Install / Enable / Open memory); **adds project-level auto memory keyed by projectId** (`memories/<projectId>/MEMORY.md` + files, `project_memory_write/read`, index injected into the main conversation and every thread, preview in the Memory tab) — `dsh-auto-memory`'s project layer is keyed by session cwd, not project id |
+| Project file center | — | read-only aggregation of main folder / auxiliary folders / upstream extraFolders / knowledge base / thread-reported outputs; search, sort by name or time, persisted pins, copy relative path; symlinks not followed, depth 4 / 500 entries, noise skipped, contents never read |
+| Adopt / move / detach sessions | Only "Make project" (promote a session to a project main); no adopt-as-thread, no move, no detach | Session "…" menu "Move to project…" (ordinary session → thread); thread pane header "Move to project… / Remove from project"; RPCs `threads.adopt / threads.move / threads.detach` |
 | Usage | session table: input / output + a total | the same table plus a per-thread panel: uncached input / output / cache read / cache write + share of all threads of the project; cold sessions are filled in the background, an unreadable value shows `—` |
 | Auto-resolve | — | last activity older than N days (3 by default, 1–30) and the last report `done` → moved to resolved and marked auto; running / waiting / blocked / resolved are never touched, and a new message reopens it |
 | Goal injection | the main conversation only | upstream still injects it into the main conversation; this package fills only the thread side, so one prompt carries one goal |
 | Both enabled | no detection: both packages ask for the `dsh_threads` storage domain, whoever opens first owns it | a banner at the top of the board plus a **Disable it** button (`setBundleEnabled`); a held domain shows the same button instead of a blank panel; it never disables another plugin automatically |
-| Install | install `@kyf-eng/dsh-threads` yourself (npm 0.2.0 / fork tag `v0.2.0-baseline`) | one package: 0.2.0 built in (MIT, pinned `469f32c`, 12 inline patches + 3 sidebar fixes), no second install |
+| Install | install `@kyf-eng/dsh-threads` yourself (npm 0.2.0 / fork tag `v0.2.0-baseline`) | one package: 0.2.0 built in (MIT, pinned `469f32c`, 14 inline patches + 3 sidebar fixes + host patch `[project-hub-move]` with 9 markers + 1 DSH 0.3.0 command-identity compatibility change), no second install |
 
 ## Features in detail
 
@@ -144,6 +149,7 @@ Grouped by where they live in the UI; expand any section.
 - **`Folder · N`**: opens the shared folder dialog (main folder switch + extra folder add/remove).
 - **Name / icon**: written through dsh-threads' own project record; the icon comes from its monochrome set, and an unset icon is picked by a stable per-project hash (the same one every time).
 - **Usage** (collapsed), **Archive** (two presses, via `projects.archive`), **Extra folders (N)** with their sandbox state.
+- **Files** (collapsed): the project file center — name / time / size / source badge, file-name search, sort by name/time, pin, click a name to copy its relative path (see "Project file center").
 - **Threads (N) / Tasks (N)**: a thread row is status dot + `#n` + title + state; a task row is a status pill, the task id, the subject and "+" (copies the id for `/hub done <id>`).
 - **"Other projects · N"**: sticky divider, newest activity first, compact cards that expand on click.
 - **⚙ Board settings**: language (follow the app / 中文 / English), show resolved/archived, converge reports, other-cards default, sort order, project folder management — applied immediately and stored in this plugin's `settings.json`.
@@ -158,7 +164,7 @@ Grouped by where they live in the UI; expand any section.
 The "⋮ → Settings" dialog is dsh-threads' own panel with four tabs (Environment is added by this plugin):
 
 - **General**: name/icon, goal, project instructions, plus this plugin's **auto-resolve** (below) and a line stating honestly which goal section reaches which role.
-- **Memory**: after upstream's project instructions comes **project conventions** (each removable, an input and "Add", three examples when empty), then **auto memory**.
+- **Memory**: after upstream's project instructions comes **project conventions** (each removable, an input and "Add", three examples when empty), then the **project auto-memory** file list (name / description / updated date / size, "Preview" expands the text), then the global **dsh-auto-memory** entry block.
 - **Environment**: the main folder block (with "⚙ More folders…") and the extra-folder list ("Manage folders…"); every mounted folder is registered as a **writable sandbox root** for the project's sessions, while the main folder decides where new sessions start.
 - **Usage**: upstream's table followed by this plugin's per-thread usage panel.
 - Injection is anchored on two data attributes added to the native dialog (project id and active tab), so content lands in the right tab without depending on which project the board happens to show.
@@ -170,7 +176,42 @@ The "⋮ → Settings" dialog is dsh-threads' own panel with four tabs (Environm
 <summary><b>Memory tab: conventions + auto memory</b></summary>
 
 - **Project conventions** are the same short entries `kb_add` and `/hub add` write (one `knowledge.json`), so anything the model adds shows up here; saving refreshes the injected text for the main conversation and every thread. A lighter row in the board opens the same editor.
-- **Auto memory** detects whether `dsh-auto-memory` is installed and enabled and offers Install / Enable / **Open memory** (through DSH's plugin channel and `layout.selectPanel`, falling back to the written path "left navigation → Memory"). It states that the plugin has no separate DSH settings — toggles, limits and import/export live in its own panel's Settings tab — and keeps the five usage paragraphs collapsed. This plugin only provides the entry point.
+- **Auto memory** detects whether `dsh-auto-memory` is installed and enabled and offers Install / Enable / **Open memory** (through DSH's plugin channel and `layout.selectPanel`, falling back to the written path "left navigation → Memory"). It states that the plugin has no separate DSH settings — toggles, limits and import/export live in its own panel's Settings tab — and keeps the five usage paragraphs collapsed. This plugin only provides the entry point to the global memory.
+- **Project auto memory (new in 0.6.0, provided by this plugin)**: see the next section; independent of dsh-auto-memory's cwd-keyed scope.
+
+</details>
+
+<details>
+<summary><b>Project file center</b></summary>
+
+- **Sources**: the project main folder, this plugin's auxiliary folders (`folders.json`), upstream `extraFolders`, knowledge-base documents (`knowledge.json`), and files named in thread reports' `lastReport.changedFiles` (best effort, never parsed out of free text).
+- **Each row**: relative path, file name, directory flag, size, mtime, source badge (main / auxiliary / upstream folder / knowledge / output); **no `/Users` absolute paths reach the browser** — knowledge rows use `knowledge/<id>` and output paths are reduced to a mount-relative path or just the file name.
+- **Safety**: only mounted roots are walked; **symlinks are never followed** (links pointing outside are skipped); noise directories `node_modules/.git/.svn/.hg/.DS_Store/Thumbs.db/__pycache__/.cache/.venv/venv/.next/.turbo` are skipped; depth `filesMaxDepth` default 4 and total entries `filesMaxEntries` default 500 (`truncated: true` when hit); file contents are never read.
+- **UI**: a collapsed **Files** section on the current project card in the right "Project board": total files / folders / size, name search, sort by name / time, ☆/★ pin (stored per project in `projects/<id>/files.json`), click a file name to copy its relative path (or show it when the clipboard is unavailable). There is no host "open file" API, so it does not pretend to open one.
+- **Route**: `POST /project-hub/files` (`list` / `pin` / `unpin`; writes require `x-project-hub: 1`).
+
+</details>
+
+<details>
+<summary><b>Project-level auto memory</b></summary>
+
+- **Why not just dsh-auto-memory**: read-only inspection of `dsh-auto-memory@1.13.0` in the desktop profile shows its "project" memories live under `$DSH_HOME/memory/<projectKey(cwd)>/` — keyed by session cwd, not by a dsh-threads projectId; one project with several folders/worktrees would fragment. This plugin therefore provides memory isolated by projectId and keeps every dsh-auto-memory entry point.
+- **Storage**: `<dataDir>/memories/<sanitized projectId>/MEMORY.md` (index, rebuilt on every write) + one `<name>.md` per memory (frontmatter `name / description / updated` + Markdown body). At most 40000 chars per file and 50 files by default; names reject path separators / `..` / reserved `MEMORY`; atomic writes.
+- **For agents**: `project_memory_write` (name / description? / text; same name updates and rebuilds the index), `project_memory_read` (with name reads the file; without name lists memories); `/hub memory`, `/hub memory read <name>`, `/hub memory write <name> | <description> | <body>`.
+- **Injection**: the main conversation and every thread receive the `MEMORY.md` index (budget `memoryContextMaxChars`, default 900) with the tool names in the prompt; `context_brief` carries it too.
+- **Memory tab**: lists this project's memory files (name, description, updated date, size); "Preview" reads the full text. Existing conventions editor and dsh-auto-memory block stay. Claude's "initial goal" field was deliberately not copied.
+- **Limitation**: upstream `thread_report` / session end exposes no hook, so this version **does not** extract memories from the conversation automatically at session end — what is automatic is index maintenance and injection; a write needs the model calling the tool or `/hub memory write`.
+
+</details>
+
+<details>
+<summary><b>Adopting, moving and detaching existing sessions / threads</b></summary>
+
+- **Ordinary session → thread**: the session "…" menu gets "Move to project…"; choosing a target project calls `threads.adopt`, which writes a full thread record at `tables.threads[sessionId]` (`status: idle`, `round: null`, `worktree: null`, number = target project max + 1). Upstream then installs thread tools (`thread_report` etc.) and hides the row from the sidebar as a thread.
+- **Thread → another project**: the thread pane header (upstream has no per-row ⋮ menu) gets "Move to project…", calling `threads.move`: change `mainSessionId` and renumber in the target project.
+- **Detach**: the thread pane header "Remove from project" calls `threads.detach`: deletes the thread record, returns the session to the ordinary list (no thread tools) and drops queued notes for that thread from the main conversation's inbox.
+- **Refusals**: a project main conversation cannot be moved/adopted; an already-thread session cannot be adopted again; running/starting threads and threads with an active worktree cannot be moved/detached; archived target projects are refused. Every success calls `projects.changed()` so per-session tools refresh, and this package refreshes the board / prompts / upstream thread views.
+- **Limitations**: moving/adopting changes project membership only (roles, prompt injection, tools, sandbox grants, board grouping); it does not rewrite the session's persisted cwd / DSH workspace. Threads with a worktree are refused (the branch belongs to the old repo). Upstream has no "unassigned thread" record: a detached thread simply becomes an ordinary session.
 
 </details>
 
@@ -202,6 +243,7 @@ The "⋮ → Settings" dialog is dsh-threads' own panel with four tabs (Environm
 - **Conventions**: injected into the main conversation and every thread.
 - **Board snapshot + recent progress**: carried by every thread on its first step (including other threads' reports).
 - **Knowledge index**: at most `kbIndexMaxDocs` (default 3) entries plus an overflow line; long documents go through `kb_search`.
+- **Project memory index**: a `project-hub/memory` section; the main conversation and every thread receive this project's `MEMORY.md` (budget `memoryContextMaxChars`, default 900; empty means zero chars) with the `project_memory_read` / `project_memory_write` tool names.
 - **Mounted folders**: every project session receives their absolute paths and what the sandbox does with them.
 - Text is truncated by characters (700–900 per section) and rebuilt every 10 seconds and on agent state changes.
 
@@ -230,7 +272,9 @@ The "⋮ → Settings" dialog is dsh-threads' own panel with four tabs (Environm
 | `board_add` / `board_update` | Manual tasks (`b-<n>`, states pending / doing / blocked / done / waiting) |
 | `board_list` | Merged view: live thread states + manual tasks; `all=true` includes resolved/archived |
 | `hub_note` | One project-level note (decisions, constraints) visible to every session |
-| `context_brief` | A project brief to paste into `thread_open.task` |
+| `context_brief` | A project brief (including the memory index) to paste into `thread_open.task` |
+| `project_memory_write` | Write / update one project-level auto-memory file (name / description? / text); same name updates it and rebuilds `MEMORY.md` |
+| `project_memory_read` | Read one memory file, or list this project's memories when name is omitted |
 
 ```text
 /hub status                  where am I, how much knowledge / how many tasks
@@ -240,6 +284,7 @@ The "⋮ → Settings" dialog is dsh-threads' own panel with four tabs (Environm
 /hub rm <b-N>                delete a task
 /hub doctor                  self-check: data dir, thread storage, injection budget, mounts
 /hub kb [keyword]            list or search the knowledge base
+/hub memory                  list project auto memory (read <name> / write <name> | <description> | <body>)
 /hub brief                   the project brief
 /hub note <text>             record one project-level note
 /hub folders [add|rm <path>] list / mount / unmount extra folders
@@ -281,13 +326,16 @@ The built-in copy fixes two real upstream defects:
 <details>
 <summary><b>Compatibility and conflicts</b></summary>
 
-- **Runtime**: DeepSeek Harness `>=0.2.1-rc.2 <0.3.0`; the sidebar exists in the Web GUI (`desktop` / `web`).
+- **Runtime**: DeepSeek Harness `>=0.2.1-rc.2 <0.4.0`; verified on DSH 0.2.2 desktop and DSH 0.3.0-rc.4 desktop (on 0.3.0-rc.4 the plugin loads, the bundled threads host half mounts, and the sidebar Projects section is back). The sidebar exists in the Web GUI (`desktop` / `web`).
+- **DSH 0.3.0-rc.4 compatibility**: `@deepseek-ai/dsh-commands` no longer exports the `./brand` subpath. Neither this plugin nor the bundled threads host half depends on it any more (`definitionId` is the plain string, runtime-equivalent to the `CommandDefinitionId` exported from the 0.3.0-rc.4 package root), and the upper bound of `engines.dsh` plus the five optional DSH peerDependencies is widened to `<0.4.0`. `@deepseek-ai/schemastery` (`>=3.18.5 <4`; 0.3.0-rc.4 ships 3.20.1) and `zod` (`^4.4.3`; ships 4.6.6) ranges are unchanged.
 - **Built-in copy**: `@kyf-eng/dsh-threads@0.2.0` from fork tag `v0.2.0-baseline` = upstream release commit `469f32c`,
   checked byte for byte ([`docs/dsh-threads-baseline.md`](docs/dsh-threads-baseline.md)).
 - **A different version installed**: a line above the board says which version is installed and that only 0.2.0 was
   verified; it does not block anything, and it says nothing when the version cannot be read.
-- **No chasing upstream**: new upstream releases are not adapted automatically; see the "resync" section of
-  [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md).
+-- **No chasing upstream**: new upstream releases are not adapted automatically; see the "resync" section of
+  [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md) — replay 14 inline patches, 3 sidebar fixes
+  and the host patch in `dist/index.js` (`[project-hub-move]` with 9 markers + 1 DSH 0.3.0-rc.4 command-identity
+  compatibility change; `test/vendor-checks.mjs` pins both hashes and `test/vendor-rpc-checks.mjs` runs the RPC regression).
 - **One-click upstream install** is a **fallback only**: it appears when the profile selects upstream but it did not load
   (entry disabled, broken install). DSH runs pnpm, writes `bundles` and rolls back on failure. Normal users never see it.
 
@@ -307,7 +355,7 @@ The built-in copy fixes two real upstream defects:
 
 ## Install details
 
-Requires DeepSeek Harness 0.2.1-rc.2 through 0.3.0.
+Requires DeepSeek Harness `>=0.2.1-rc.2 <0.4.0` (includes 0.3.0-rc.4).
 
 ### Desktop app (`desktop` profile)
 
@@ -316,7 +364,7 @@ Requires DeepSeek Harness 0.2.1-rc.2 through 0.3.0.
 
 1. **Settings → Plugins → Market**, search `dsh-claude-project-ui`, install, then quit DSH completely and start it again.
 2. **Manual install** (offline or a hand-delivered tarball): unpack into
-   `~/.dsh/profiles/desktop/node_modules/dsh-claude-project-ui`, add `"dsh-claude-project-ui": "^0.5.1"` to
+   `~/.dsh/profiles/desktop/node_modules/dsh-claude-project-ui`, add `"dsh-claude-project-ui": "^0.6.0"` to
    `dependencies` and `"dsh-claude-project-ui"` to `dsh.profile.bundles` in
    `~/.dsh/profiles/desktop/package.json`, then quit (⌘Q) and relaunch.
 
@@ -428,7 +476,7 @@ redistribution of a community plugin, not original work of ours.** Without it th
 - Source: fork tag [`v0.2.0-baseline`](https://github.com/lanechenhku/dsh-threads/releases/tag/v0.2.0-baseline) =
   upstream release commit `469f32c3de8ccce61f88acdb527e5e0131c2ddd1` = npm `@kyf-eng/dsh-threads@0.2.0`.
 - License: MIT, `Copyright (c) 2026 fky`, verbatim in [`vendor/dsh-threads/LICENSE`](vendor/dsh-threads/LICENSE).
-- Per-file sha256, both hashes of the patched file, and **every change we made** (12 inline patches + 3 sidebar fixes)
+- Per-file sha256, both hashes of the patched file, and **every change we made** (14 inline patches + 3 sidebar fixes + the `[project-hub-move]` host patch)
   are in [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md); the third-party statement is
   [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 - What we changed, briefly: the "waiting for you" section now really receives `needs_decision` reports and `waiting`

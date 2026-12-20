@@ -1936,4 +1936,224 @@ export async function runClientChecks(check, clientPath) {
     if (dialogStore.getSnapshot() !== settled) throw new Error("hiding a closed dialog must not churn the snapshot");
     off();
   });
+
+  check("files: name/time sort, pinned first, query matches name or path, byte formatting", () => {
+    const { filterFiles, formatBytes, fileSourceLabel } = helpers;
+    const entries = [
+      { id: "a", name: "b.md", path: "docs/b.md", mtime: "2026-01-02T00:00:00.000Z", isDir: false, size: 10, source: "main" },
+      { id: "b", name: "a.md", path: "a.md", mtime: "2026-01-03T00:00:00.000Z", isDir: false, size: 20, source: "folder" },
+      { id: "c", name: "dir", path: "dir", mtime: "2026-01-01T00:00:00.000Z", isDir: true, size: null, source: "knowledge" }
+    ];
+    const byName = filterFiles(entries, "", "name", []).map((entry) => entry.name);
+    if (byName.join(",") !== "a.md,b.md,dir") throw new Error("name sort: " + byName.join(","));
+    const byTime = filterFiles(entries, "", "time", []).map((entry) => entry.name);
+    if (byTime.join(",") !== "a.md,b.md,dir") throw new Error("time sort: " + byTime.join(","));
+    const pinned = filterFiles(entries, "", "name", ["a"]).map((entry) => entry.id);
+    if (pinned[0] !== "a") throw new Error("a pinned entry must sort first: " + pinned.join(","));
+    const query = filterFiles(entries, "docs", "name", []).map((entry) => entry.id);
+    if (query.join(",") !== "a") throw new Error("query did not match the path: " + query.join(","));
+    const byQueryName = filterFiles(entries, "A.MD", "name", []).map((entry) => entry.id);
+    if (byQueryName.join(",") !== "b") throw new Error("query is case-insensitive on names: " + byQueryName.join(","));
+    if (formatBytes(0) !== "0 B" || formatBytes(1023) !== "1023 B" || formatBytes(1024) !== "1 KB" || formatBytes(1536) !== "1.5 KB" || formatBytes(1048576) !== "1 MB") {
+      throw new Error("formatBytes: " + [0, 1023, 1024, 1536, 1048576].map(formatBytes).join(" / "));
+    }
+    const label = (source) => fileSourceLabel(tZh, source);
+    if (label("main") !== "主文件夹" || label("knowledge") !== "知识库" || label("output") !== "产出") throw new Error("source labels are wrong");
+  });
+
+  check("files: the board carries a FileCenter section wired to the files route and clipboard", () => {
+    const source = ourSource();
+    for (const expected of [
+      "function FileCenter(",
+      "fetchFiles(project.id)",
+      "postFilePin(",
+      "navigator.clipboard",
+      "filesOpen ? h(FileCenter, { project, t }) : null",
+      't("files.total"',
+      't("files.search")',
+      't("files.sort.time")'
+    ]) {
+      if (!source.includes(expected)) throw new Error("file center clue is missing: " + expected);
+    }
+    const full = fullSource();
+    if (!full.includes("data-dsh-threads-thread")) throw new Error("the vendor pane-header thread id patch is missing");
+  });
+
+  check("memory: the settings injector lists project memory files and previews one", async () => {
+    const makeNode = (tag) => ({
+      tagName: tag,
+      className: "",
+      textContent: "",
+      style: {},
+      attrs: {},
+      children: [],
+      listeners: {},
+      parentNode: null,
+      queries: {},
+      setAttribute(key, value) { this.attrs[key] = String(value); },
+      getAttribute(key) { return Object.hasOwn(this.attrs, key) ? this.attrs[key] : null; },
+      addEventListener(type, handler) { this.listeners[type] = handler; },
+      appendChild(child) { child.parentNode = this; this.children.push(child); return child; },
+      insertBefore(child, reference) {
+        child.parentNode = this;
+        const index = this.children.indexOf(reference);
+        if (index >= 0) this.children.splice(index, 0, child);
+        else this.children.push(child);
+        return child;
+      },
+      removeChild(child) { const index = this.children.indexOf(child); if (index >= 0) this.children.splice(index, 1); child.parentNode = null; return child; },
+      querySelector(selector) { return Object.hasOwn(this.queries, selector) ? this.queries[selector] : null; },
+      closest(selector) { return selector === ".dsht-setting-block" ? this.blockOf || null : null; }
+    });
+    const textOf = (node) =>
+      String(node.textContent ?? "") + " " + node.children.map((child) => textOf(child)).join(" ") + " " + Object.values(node.attrs).join(" ");
+    const findAll = (node, predicate, out = []) => {
+      if (predicate(node)) out.push(node);
+      for (const child of node.children) findAll(child, predicate, out);
+      return out;
+    };
+    const dialog = makeNode("div");
+    const body = makeNode("div");
+    body.attrs["data-dsht-section"] = "memory";
+    const holder = makeNode("div");
+    holder.attrs["data-dsht-project"] = "p1";
+    const block = makeNode("div");
+    const area = makeNode("textarea");
+    area.blockOf = block;
+    body.queries[".dsht-setting-textarea"] = area;
+    body.appendChild(block);
+    dialog.appendChild(body);
+    dialog.queries[".dsht-settings-body"] = body;
+    dialog.queries["[data-dsht-project]"] = holder;
+    const doc = {
+      body,
+      createElement: (tag) => makeNode(tag),
+      querySelector: (selector) => (selector === ".dsht-settings" ? dialog : null)
+    };
+    const projectPayload = {
+      ok: true,
+      project: { id: "p1", title: "示例", folder: "/tmp/proj", extraFolders: [] },
+      conventions: [],
+      kb: { count: 0, chars: 0 },
+      usage: null,
+      memory: { count: 1, entries: [{ name: "release-checklist", description: "发布前检查", updatedAt: "2026-12-16T00:00:00.000Z", size: 2048 }] }
+    };
+    const previousFetch = globalThis.fetch;
+    const requests = [];
+    globalThis.fetch = (url, init) => {
+      requests.push({ href: String(url), body: typeof init?.body === "string" ? init.body : "" });
+      if (String(url).endsWith("/project-hub/memory")) {
+        return Promise.resolve({ json: () => Promise.resolve({ ok: true, name: "release-checklist", text: "---\nname: release-checklist\n---\n先跑 npm test" }) });
+      }
+      if (String(url).endsWith("/project-hub/auto-memory")) {
+        return Promise.resolve({ json: () => Promise.resolve({ ok: true, memory: { state: "enabled", version: "1.13.0", available: false } }) });
+      }
+      return Promise.resolve({ json: () => Promise.resolve(projectPayload) });
+    };
+    try {
+      createSettingsInjector({ document: doc, t: (key, vars) => translate("zh", key, vars), openFolder: () => {} }).run();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const before = textOf(body);
+      for (const expected of ["项目自动记忆", "release-checklist", "发布前检查", "2 KB", "项目约定", "自动记忆"]) {
+        if (!before.includes(expected)) throw new Error("the memory tab is missing " + expected + " in: " + before);
+      }
+      const preview = findAll(body, (node) => node.tagName === "button" && textOf(node).includes("预览"))[0];
+      if (preview === undefined) throw new Error("no preview button was rendered");
+      preview.listeners.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const request = requests.find((entry) => entry.href.endsWith("/project-hub/memory"));
+      if (request === undefined) throw new Error("preview did not call the memory route");
+      if (JSON.parse(request.body).name !== "release-checklist") throw new Error("preview asked for the wrong memory");
+      const after = textOf(body);
+      if (!after.includes("先跑 npm test")) throw new Error("the preview body is not shown: " + after);
+    } finally {
+      if (previousFetch === undefined) delete globalThis.fetch;
+      else globalThis.fetch = previousFetch;
+    }
+  });
+
+  check("move: menu eligibility, thread pane buttons and route wiring", () => {
+    const { moveMenuEligible, createThreadActionsInjector } = helpers;
+    if (!moveMenuEligible({ project: null, thread: false })) throw new Error("an ordinary session must be eligible");
+    if (moveMenuEligible({ project: { id: "p1" }, thread: false })) throw new Error("a project main must not be eligible");
+    if (moveMenuEligible({ project: { id: "p1" }, thread: true })) throw new Error("a thread must not be eligible in the sidebar menu");
+    if (moveMenuEligible(null) || moveMenuEligible(undefined)) throw new Error("an unknown role must not be eligible");
+    const head = makeElement("div", { className: "dsht-pane-head" });
+    head.setAttribute("data-dsh-threads-thread", "session-t1");
+    const actions = makeElement("div", { className: "dsht-pane-actions" });
+    head.appendChild(actions);
+    const body = makeElement("body");
+    const docHead = makeElement("head");
+    const doc = { head: docHead, body, createElement: (tag) => makeElement(tag), querySelectorAll: (selector) => (selector === ".dsht-pane-head" ? [head] : []) };
+    const injector = createThreadActionsInjector({ document: doc });
+    injector.start();
+    // The injected row is a direct child of the header, never of the upstream
+    // action row: upstream buttons keep their order and any width.
+    const bars = head.children.filter((child) => child.getAttribute("data-project-hub-thread-actions") === "1");
+    if (bars.length !== 1) throw new Error("the thread actions were not injected once into the header: " + bars.length);
+    if (actions.children.length !== 0) throw new Error("the injected row leaked into .dsht-pane-actions");
+    if (bars[0].parent !== head) throw new Error("the injected row is not a direct child of the header");
+    if (head.getAttribute("data-project-hub-thread-head") !== "1") throw new Error("the header marker is missing");
+    if (head.style.flexWrap !== "wrap" || head.style.rowGap !== "6px") throw new Error("the header was not allowed to wrap: " + JSON.stringify(head.style));
+    const barStyle = bars[0].getAttribute("style") ?? "";
+    for (const rule of ["flex:1 1 100%", "display:flex", "flex-wrap:wrap", "justify-content:flex-end", "min-width:0", "max-width:100%", "box-sizing:border-box"]) {
+      if (!barStyle.includes(rule)) throw new Error("the injected row lost its layout rule " + rule + ": " + barStyle);
+    }
+    const buttons = bars[0].children.map((child) => String(child.textContent ?? ""));
+    if (buttons.length !== 2 || !/Move to project|移至项目/.test(buttons[0]) || !/Remove from project|移出项目/.test(buttons[1])) {
+      throw new Error("thread action labels: " + buttons.join(" / "));
+    }
+    for (const button of bars[0].children) {
+      const style = button.getAttribute("style") ?? "";
+      for (const rule of ["min-width:0", "max-width:100%", "white-space:nowrap", "overflow:hidden", "text-overflow:ellipsis"]) {
+        if (!style.includes(rule)) throw new Error("the injected button lost " + rule + ": " + style);
+      }
+    }
+    // The stylesheet is injected once and pins both the default-width wrap and
+    // the narrow-screen rules; the upstream title rules stay intact.
+    const styles = docHead.children.filter((child) => child.tag === "style" && child.getAttribute("data-project-hub-thread-actions-style") === "1");
+    if (styles.length !== 1) throw new Error("the thread actions stylesheet was not injected once: " + styles.length);
+    const css = String(styles[0].textContent ?? "");
+    for (const rule of [
+      "[data-project-hub-thread-head]{flex-wrap:wrap;row-gap:6px}",
+      "[data-project-hub-thread-head] .dsht-pane-text{flex:1 1 140px;min-width:0}",
+      "[data-project-hub-thread-head] .dsht-pane-actions{flex:0 1 auto;flex-wrap:wrap;min-width:0;max-width:100%}",
+      "[data-project-hub-thread-actions]{flex:1 1 100%;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px;min-width:0;max-width:100%;box-sizing:border-box}",
+      "@media (max-width:767px)",
+      "flex:1 1 calc(100% - 32px)",
+      "overflow:hidden;text-overflow:ellipsis"
+    ]) {
+      if (!css.includes(rule)) throw new Error("thread actions CSS is missing: " + rule);
+    }
+    if (injector.scan() !== 0) throw new Error("a second scan must not duplicate the actions");
+    if (docHead.children.filter((child) => child.getAttribute("data-project-hub-thread-actions-style") === "1").length !== 1) {
+      throw new Error("a second scan injected the stylesheet again");
+    }
+    injector.stop();
+    const source = ourSource();
+    for (const expected of [
+      'id: "project-hub-move-project"',
+      'callThreadsHost("threads.adopt"',
+      'callThreadsHost("threads.move"',
+      'callThreadsHost("threads.detach"',
+      "globalThis.__dshProjectHubThreadsChanged",
+      "THREAD_ACTIONS_CSS",
+      "THREAD_ACTIONS_STYLE",
+      "THREAD_ACTION_BUTTON_STYLE"
+    ]) {
+      if (!source.includes(expected)) throw new Error("move plumbing is missing: " + expected);
+    }
+    const full = fullSource();
+    for (const rule of [
+      ".dsht-pane-head{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 10px 6px 14px;border-bottom:1px solid var(--dsht-line);flex:none}",
+      ".dsht-pane-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}",
+      ".dsht-pane-title{font-size:13.5px;line-height:19px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+      ".dsht-pane-actions{display:flex;gap:4px;flex:none}",
+      "@media (max-width:767px)",
+      ".dsht-pane-actions{flex:1 1 100%;justify-content:flex-end;gap:6px}"
+    ]) {
+      if (!full.includes(rule)) throw new Error("upstream pane-header rule changed: " + rule);
+    }
+    if (!full.includes("__dshProjectHubThreadsChanged = () =>")) throw new Error("the vendored refresh bridge is missing");
+  });
 }

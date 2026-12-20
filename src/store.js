@@ -18,6 +18,11 @@ export class ProjectStore {
     return join(this.dir(projectId), name + ".json");
   }
 
+  /** Project-level auto memory (P0-2): memories/<sanitized projectId>/MEMORY.md + files. */
+  memoryDir(projectId) {
+    return join(this.root, "memories", sanitize(projectId));
+  }
+
   /** Synchronous read, for priming a brand-new session before its first step. */
   readSync(projectId, name, fallback) {
     try {

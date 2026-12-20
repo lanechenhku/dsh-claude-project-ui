@@ -28,7 +28,7 @@ Copyright (c) 2026 fky — MIT
 | 作者 / 版权 | **fky（Kyf-eng）**——MIT 版权行 `Copyright (c) 2026 fky`；npm 维护者 `kyf-eng <ffyh5857@gmail.com>`；GitHub owner `Kyf-eng`（显示名 `WilliamsF`） |
 | 许可 | **MIT**（§2）。原文逐字节副本：[`vendor/dsh-threads/LICENSE`](vendor/dsh-threads/LICENSE)（1060 字节，sha256 `4c80378da369def693d81b7da4ec7787624ec84099a106733ac5a2fa109db5c0`） |
 | 内嵌的文件 | `vendor/dsh-threads/dist/index.js`（宿主半边）、`dist/client.js`（浏览器半边）、`locale/*.json`、`cordis.patch.yml`、`package.json`、`README.md` / `README.en.md` / `CHANGELOG.md` / `icon.svg`（来源记录与许可要求） |
-| 逐字节核对 | 除 `dist/client.js` 的两条 CSS 与一处区块落位外，每个文件在 `test/vendor-checks.mjs` 里用 sha256 钉住；`dist/client.js` 钉「上游原始 + 修补后」两个哈希，并断言三条 `[sidebar-flow]` 标记在、两条缺陷样式与「裸 `nav.after()`」都不在，`npm test` 每次都会核对 |
+| 逐字节核对 | 除 `dist/client.js` 的两条 CSS + 一处区块落位、以及 `dist/index.js` 的 `[project-hub-move]` 宿主补丁（9 处标记）外，每个文件在 `test/vendor-checks.mjs` 里用 sha256 钉住；`dist/client.js` 与 `dist/index.js` 都钉「上游原始 + 修补后」两个哈希，并断言 `[sidebar-flow]` 与 `[project-hub-move]` 标记与关键 RPC 在位；`test/vendor-rpc-checks.mjs` 跑三个 RPC 的回归，`npm test` 每次都会核对 |
 
 ### 我们怎样使用它
 
@@ -40,7 +40,7 @@ Copyright (c) 2026 fky — MIT
 
 我们对上游的改动分两类，**分开记录**，因为它们的机制和重新同步时要做的事不一样。
 
-#### 内联层补丁（12 处，不改上游文件）
+#### 内联层补丁（14 处，不改上游文件）
 
 只在把 `dist/client.js` 内联进 `src/client.js` 时应用，写在 `scripts/sync-client.mjs` 的
 `PATCHES` 表里，每条都有「为什么」，并被 `vendor/dsh-threads/VENDORED.md` 与
@@ -60,10 +60,18 @@ Copyright (c) 2026 fky — MIT
 | 10 | 给设置对话框加两个只读 data 属性（项目 id、当前页签） | 注入器据此把我们的内容放进正确的页签，且不需要看板的「当前项目」 |
 | 12 | 侧栏项目列表排序改为调用本包的 `__dshProjectHubOrderProjects` | 置顶保持宿主顺序、其余按最近活跃倒序、时间并列时按标题兜底，侧栏与看板同一口径 |
 | 11 | 项目设置保存后调用注入文本重建钩子 | 上游保存后不重建我们注入的「目标」段；在 `refreshProjects()` 后调用 `globalThis.__dshProjectHubAfterSave`，让保存立刻反映到提示词，并给用户「已注入」的依据 |
+| 13 | 讨论串面板头部的 `.dsht-pane-head` 加 `data-dsh-threads-thread` | 本包的 `createThreadActionsInjector` 据此在讨论串操作区注入「移至项目… / 移出项目」按钮（上游没有行内 ⋮ 菜单） |
+| 14 | vendored `apply()` 挂 `globalThis.__dshProjectHubThreadsChanged` 桥（`threadsRevision.bump() + refreshProjects()`） | 本包的移动/归入/移出 RPC 成功后刷新上游讨论串列表、侧栏隐藏规则与项目计数，dispose 时清理 |
 
-#### 内嵌文件上的逐字节修改（3 条，`dist/client.js`）
+#### 内嵌文件上的逐字节修改（`dist/client.js` 3 条 + `dist/index.js` 宿主补丁）
 
-这是**唯一**改到上游字节的地方：两条 CSS 直接落在 `vendor/dsh-threads/dist/client.js` 的样式表里
+**`dist/index.js`**（9 处 `/* [project-hub-move] */` 标记，另有一处 DSH 0.3.0 兼容：去掉已移除的 `@deepseek-ai/dsh-commands/brand` 子路径 import，`definitionId` 直接用 `packageName`；修补后 sha256 `c33b0f72303117c2b6d0f1b760fd72460d490aa9d772150b142098e0ed171a66`）：
+新增 `store.removeThread`、`adoptInput`/`moveInput` schema、`threads.adopt` / `threads.move` / `threads.detach`
+三个 RPC（普通会话归入为讨论串、讨论串换项目、移出为普通会话；拒绝主对话、运行/启动中、活跃 worktree、
+已归档目标；成功后 `projects.changed()` 刷新每会话工具）、apiHandlers 辅助函数、apply 的 RPC deps 与中英文错误文案。
+详见 [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md)「宿主半边补丁」。
+
+**`dist/client.js`**：两条 CSS 直接落在 `vendor/dsh-threads/dist/client.js` 的样式表里
 （来源是本机补丁 `sidebar-projects-flow-patch/`），一条是「项目」区块的挂载点。三条都带
 `/* [sidebar-flow] */` 标记：
 

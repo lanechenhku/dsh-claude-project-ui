@@ -8,7 +8,7 @@
 
 [![npm](https://img.shields.io/npm/v/dsh-claude-project-ui?color=cb3837&label=npm)](https://www.npmjs.com/package/dsh-claude-project-ui)
 [![npm downloads](https://img.shields.io/npm/dt/dsh-claude-project-ui?label=downloads)](https://www.npmjs.com/package/dsh-claude-project-ui)
-[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.1--rc.2%20%3C0.3.0-4b6bfb)](#安装)
+ [![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.1--rc.2%20%3C0.4.0-4b6bfb)](#安装)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![中文 / English](https://img.shields.io/badge/UI-中文%20%2F%20English-555)
 
@@ -31,12 +31,15 @@ DSH 很能干活，但项目一多，「哪个讨论串在跑、哪个在等我�
 - 📊 **按讨论串看 token 用量**：未命中输入 / 输出 / 缓存读 / 缓存写四桶 + 占本项目的百分比，一眼看出谁最费。
 - 🧹 **闲置自动收尾**：已完成的讨论串超过 N 天（默认 3，1–30 可调）没动静就自动移入「已解决」；来新消息自动退回。
 - 📁 **一个项目，多个文件夹**：挂最多 8 个辅助目录（系统原生选择器），自动登记为会话的沙箱可写根。
-- 🧠 **上下文自动注入**：项目目标、项目约定、看板快照和最近进展，每个新讨论串第一步就带上，不重复劳动。
+- 🧠 **上下文自动注入**：项目目标、项目约定、项目自动记忆索引、看板快照和最近进展，每个新讨论串第一步就带上，不重复劳动。
+- 🗂 **项目文件中心**：聚合主文件夹 / 辅助目录 / 知识库 / 讨论串产出，按文件名搜索、按名称或时间排序、置顶、点文件名复制相对路径；不暴露本机绝对路径。
+- 🧠 **项目级自动记忆**：按项目隔离存在本插件数据目录 `memories/<projectId>/`（`MEMORY.md` 索引 + 分文件），代理用 `project_memory_write` / `project_memory_read` 读写，主对话与所有讨论串都带索引；项目设置「记忆」页可预览。
+- 🔀 **已有会话 / 讨论串归入移出**：普通会话「…」菜单「移至项目…」归入为讨论串；讨论串面板头部「移至项目… / 移出项目」；主对话不可移动，运行中 / 带 worktree 的讨论串拒绝移动。
 - 🌐 **中英双语、设置在面板里改**：跟随 DSH 语言实时切换，也可锁定一种。
 
 ## 安装
 
-需要 DeepSeek Harness `>=0.2.1-rc.2 <0.3.0`（在 DSH 0.2.2 桌面版上实测）。
+需要 DeepSeek Harness `>=0.2.1-rc.2 <0.4.0`（在 DSH 0.2.2 桌面版与 0.3.0-rc.4 桌面版上实测）。
 
 - **桌面 App**：**设置 → 插件 → 市场**，搜 `dsh-claude-project-ui` 安装，然后**完全退出 DSH 再启动**。
 - **`web` / `tui` / 自建 profile**：
@@ -99,21 +102,23 @@ DSH 很能干活，但项目一多，「哪个讨论串在跑、哪个在等我�
 
 ## 与上游 `@kyf-eng/dsh-threads` 的对比
 
-**本包内置了上游，两者不是二选一。** 左边是上游 0.2.0（原版）的行为，右边是本包 0.5.1（内置的那份 + 本插件）。
+**本包内置了上游，两者不是二选一。** 左边是上游 0.2.0（原版）的行为，右边是本包 0.6.0（内置的那份 + 本插件）。
 右边每一条都是在上游之上加或改的；能力本身就是上游的，右边写明是同一套。
 
-| 能力 | 上游 `@kyf-eng/dsh-threads` 0.2.0 | 本包 `dsh-claude-project-ui` 0.5.1 |
+| 能力 | 上游 `@kyf-eng/dsh-threads` 0.2.0 | 本包 `dsh-claude-project-ui` 0.6.0 |
 |---|---|---|
 | 项目看板页签 | —（右侧只有「讨论串」面板） | ✅ 侧栏「项目看板」一屏铺开：当前项目卡、目标、文件夹、讨论串、任务、其他项目；与 `/hub board`、`board_list` 同一份数据 |
 | 侧栏排序 | 置顶在前，其余按最近活动倒序；置顶也参与重排，时间相同返回 0（靠输入顺序） | 置顶保持宿主下发的相对顺序，其余按最近活动倒序，平局用标题→id 兜底（与看板 `activity` 同口径） |
 | 折叠规则 | 8 个 +「展开其余 N 个」，整块可收起，状态记在浏览器本地；但「项目」区块整体限高 42%、列表内层自滚，侧栏滚轮不转发给它——项目一多，42% 以下既看不到也滚不到 | 同一套 8 个 + 展开 / 收起；去掉 42% 限高、列表改 `overflow:visible`，整块随侧栏滚动；0.2.2 的侧栏网格里落进 `regionArea`（不再塌进 4px 轨道） |
 | 项目设置页签 | 通用 / 记忆 / 使用情况（3 个） | 通用 / 记忆 / 环境 / 使用情况（4 个；「环境」放主文件夹与辅助目录，是本包补的） |
-| 自动记忆接入 | — | 探测 `dsh-auto-memory`：未装给「安装」、未启用给「启用」、已装给「打开记忆」；只做入口，不实现记忆 |
+| 自动记忆接入 | — | 保留 `dsh-auto-memory` 探测（未装「安装」/ 未启用「启用」/ 已装「打开记忆」）；**另加按 projectId 隔离的项目级自动记忆**（`memories/<projectId>/MEMORY.md` + 分文件，`project_memory_write/read`，主对话与讨论串注入索引，记忆页预览）——`dsh-auto-memory` 的项目作用域按会话 cwd，不是按项目 id |
+| 项目文件中心 | — | 只读聚合主文件夹 / 辅助目录 / 上游 extraFolders / 知识库 / 讨论串回报产出；搜索、按名称或时间排序、置顶持久化、复制相对路径；不跟随符号链接、深度 4 / 条目 500 上限、跳过噪声目录、不读内容 |
+| 已有会话 / 讨论串归入移出 | 只有「设为项目」（把会话提升为项目主对话）；无归入为讨论串、换项目、移出 | 会话「…」菜单「移至项目…」（普通会话 → 讨论串）；讨论串面板头部「移至项目… / 移出项目」；RPC `threads.adopt / threads.move / threads.detach` |
 | 使用情况统计 | 会话表：输入 / 输出两列 + 总计 | 同一张表之上再补「按讨论串」面板：未命中输入 / 输出 / 缓存读 / 缓存写 + 占本项目全部讨论串的百分比；冷会话后台补算，读不到写 `—` |
 | 自动已解决 | — | 最后活动超过 N 天（默认 3，1–30 可调）且最后一次回报是 `done` → 移入已解决并标「自动」；运行 / 待决策 / 受阻 / 已解决一律不动，新消息自动退回 |
 | 目标注入范围 | 只进主对话的系统提示 | 主对话仍由上游注入；本包只补讨论串那一段，一个 prompt 里只有一份目标 |
 | 与上游同开时的行为 | 无感知：两个包都申请 `dsh_threads` 存储域，谁先打开谁占，另一个读不到 | 看板顶部提示「检测到官方 dsh-threads 也在运行」+「停用它」（走 `setBundleEnabled`）；被占域也不白屏，给同一个按钮；绝不自动停用别人的插件 |
-| 安装方式 | 自己装 `@kyf-eng/dsh-threads`（npm 0.2.0 / fork tag `v0.2.0-baseline`） | 一个包：内置 0.2.0（MIT，钉 `469f32c`，12 处内联补丁 + 3 处侧栏修补），不用另装 |
+| 安装方式 | 自己装 `@kyf-eng/dsh-threads`（npm 0.2.0 / fork tag `v0.2.0-baseline`） | 一个包：内置 0.2.0（MIT，钉 `469f32c`，14 处内联补丁 + 3 处侧栏修补 + 宿主补丁 `[project-hub-move]` 9 处标记 + 1 处 DSH 0.3.0 命令 identity 兼容），不用另装 |
 
 ## 功能详解
 
@@ -140,6 +145,7 @@ DSH 很能干活，但项目一多，「哪个讨论串在跑、哪个在等我�
 - **`文件夹 · N 个`**：点开共用的文件夹弹窗（主文件夹切换 + 辅助文件夹增删）。
 - **名称 / 图标**：改的是 dsh-threads 自己的项目记录；图标用它的单色图标集，没选过时按项目稳定散列挑一个（每次都一样）。
 - **使用情况**（折叠）：总计 + 四桶 + 按讨论串占比，见下节。
+- **文件**（折叠）：项目文件中心——名称 / 时间 / 大小 / 来源徽标，文件名搜索、按名称/时间排序、置顶，点文件名复制相对路径（见「项目文件中心」一节）。
 - **归档**：走 dsh-threads 自己的 `projects.archive`，要点两下确认，不改它的存储文件。
 - **辅助文件夹（N）**折叠区：列出已挂载目录与它们的沙箱授权状态。
 - **讨论串（N）与 任务（N）**：讨论串行 = 状态点 + `#编号` + 标题 + 右侧状态词；任务行 = 状态 pill + 任务号 + 主题 + 「+」（复制任务号，`/hub done <id>` 用）。
@@ -156,7 +162,7 @@ DSH 很能干活，但项目一多，「哪个讨论串在跑、哪个在等我�
 讨论串行右上「⋮ → 设置」打开的是 dsh-threads 原装的项目设置面板，页签是**四个**（「环境」是本插件补的）：
 
 - **通用**：名称 / 图标、目标、项目说明（上游原装控件），以及本插件加的**自动已解决**（见下节）与一行**目标生效状态**——如实写明主对话的目标由 dsh-threads 注入、讨论串那几份由本插件补。
-- **记忆**：上游的项目指令之后是**项目约定**（每条可删，底部输入框 +「添加」；一条都没有时给三条示例，点一下填进输入框），再下面是**自动记忆**（见下条）。
+- **记忆**：上游的项目指令之后是**项目约定**（每条可删，底部输入框 +「添加」；一条都没有时给三条示例，点一下填进输入框），接着是**项目自动记忆**文件列表（名称 / 描述 / 更新日期 / 大小，点「预览」展开原文），再下面是全局 **dsh-auto-memory** 入口块（见下条）。
 - **环境**：放主文件夹路径块（从「通用」移过来，含「⚙ 更多文件夹⋯」按钮）与**辅助目录**列表（带「管理文件夹…」）；列在这里的辅助目录会登记为每个会话的**沙箱可写根**，主文件夹决定新会话的工作目录。
 - **使用情况**：上游的用量表页尾追加本插件的**按讨论串用量**面板（见下节）。
 - 注入方式：原生对话框不暴露「打开的是哪个项目、现在在哪一页」，内嵌那份加了两个 data 属性作锚点，注入器据此把三块内容放进对应页签——不依赖看板的当前会话，也不替换任何上游控件。
@@ -169,7 +175,42 @@ DSH 很能干活，但项目一多，「哪个讨论串在跑、哪个在等我�
 
 - **项目约定**：和 `kb_add`、`/hub add <标题> | <正文>` 写的是**同一份**（`knowledge.json`），所以模型工具加的也会出现在这里；保存后主对话和每个讨论串的注入立刻刷新。看板里还有一条同一入口的轻量行（「还没有项目约定 — 写一条…」/「项目约定 · N 条 — 点开编辑」），主入口在项目看板。
 - **自动记忆**：探测 `dsh-auto-memory` 装没装、启没启用，三种状态分别给「安装」/「启用」/「打开记忆」按钮（走 DSH 的插件通道与 `layout.selectPanel`；打不开就改显路径「左侧导航 → 记忆」）。
-- 如实写明它**没有独立的 DSH 设置项**：开关、条数上限、导入导出都在那个面板自己的「设置」页签里；五段用法说明默认折叠。本插件只做入口，不实现记忆。
+- 如实写明它**没有独立的 DSH 设置项**：开关、条数上限、导入导出都在那个面板自己的「设置」页签里；五段用法说明默认折叠。本插件只做入口，不实现全局记忆。
+- **项目自动记忆（0.6.0 新增，本插件实现）**：见下一节；与 dsh-auto-memory 的按 cwd 作用域相互独立。
+
+</details>
+
+<details>
+<summary><b>项目文件中心</b></summary>
+
+- **数据源**：项目主文件夹、本插件挂载的辅助目录（`folders.json`）、上游 `extraFolders`、知识库 `knowledge.json` 的文档条目、讨论串回报 `lastReport.changedFiles` 里提到的产出（只读，"能拿到多少算多少"，不解析自由文本）。
+- **每条**：相对路径、文件名、是否目录、大小、mtime、来源徽标（主文件夹 / 辅助目录 / 上游辅助目录 / 知识库 / 产出）；**不下发 /Users 绝对路径**，知识库条目用 `knowledge/<id>`、产出路径会归一到挂载根相对路径或仅文件名。
+- **安全边界**：只遍历已挂载根；**不跟随符号链接**（指向外部的链接直接跳过）；跳过 `node_modules/.git/.svn/.hg/.DS_Store/Thumbs.db/__pycache__/.cache/.venv/venv/.next/.turbo`；深度 `filesMaxDepth` 默认 4、总条目 `filesMaxEntries` 默认 500（超限 `truncated: true`）；不读文件内容。
+- **界面**：右侧「项目看板」当前项目卡的「文件」折叠区：显示总文件数 / 目录数 / 总大小，文件名搜索，按名称 / 时间排序，☆/★ 置顶（每项目存 `projects/<id>/files.json`），点文件名复制相对路径（剪贴板不可用时显示路径）；没有宿主打开文件 API，所以不假装能打开。
+- **接口**：`POST /project-hub/files`（`list` / `pin` / `unpin`，写操作要求 `x-project-hub: 1`）。
+
+</details>
+
+<details>
+<summary><b>项目级自动记忆</b></summary>
+
+- **为什么不是直接用 dsh-auto-memory**：只读核对了 desktop profile 的 `dsh-auto-memory@1.13.0`：它的「项目」记忆按会话 cwd 的 `projectKey(cwd)` 分目录（`$DSH_HOME/memory/<projectKey>/`），一个 dsh-threads 项目挂多个目录 / 用 worktree 时会分散，不能按项目 id 隔离。本插件因此提供按 projectId 隔离的项目记忆，并保留 dsh-auto-memory 的全部入口。
+- **存储**：`<dataDir>/memories/<sanitized projectId>/MEMORY.md`（索引，每次写入自动重建）+ 每个记忆一个 `<name>.md`（frontmatter `name / description / updated` + Markdown 正文）。单文件 ≤ 40000 字、默认 ≤ 50 个文件；名称拒绝路径分隔符 / `..` / 保留名 `MEMORY`；原子写入。
+- **给代理**：`project_memory_write`（name / description? / text，同名更新并自动更新索引）、`project_memory_read`（给 name 读全文，省略列出本项目记忆）；`/hub memory`、`/hub memory read <名称>`、`/hub memory write <名称> | <描述> | <正文>`。
+- **注入**：主对话与每个讨论串都会收到 `MEMORY.md` 索引（预算 `memoryContextMaxChars` 默认 900），提示里写明读/写工具名；`context_brief` 也带上索引。
+- **记忆页**：项目设置「记忆」页列出本项目记忆文件（名称、描述、更新日期、大小），点「预览」读全文；原有项目约定编辑与 dsh-auto-memory 入口不变。没有照搬 Claude 的「初始目标」字段。
+- **局限**：上游 `thread_report` / 会话结束没有可挂的 hook，所以本版**不会**在会话结束时自动从对话里提炼记忆——自动的是索引维护与注入；写入要由模型调用工具或 `/hub memory write` 完成。
+
+</details>
+
+<details>
+<summary><b>已有会话 / 讨论串归入、移出、项目间移动</b></summary>
+
+- **普通会话 → 讨论串**：会话「…」菜单里新增「移至项目…」，选择目标项目后走 `threads.adopt`：在 `tables.threads[sessionId]` 写入完整讨论串记录（`status: idle`、`round: null`、`worktree: null`、编号 = 目标项目最大编号 + 1），上游随即给它装上讨论串工具（`thread_report` 等），侧栏把它按讨论串隐藏。
+- **讨论串换项目**：打开讨论串后的面板头部（上游讨论串列表行没有行内 ⋮ 菜单）新增「移至项目…」，走 `threads.move`：改 `mainSessionId`、目标项目重新编号。
+- **移出项目**：讨论串面板头部「移出项目」走 `threads.detach`：删除 thread 记录，会话回到普通会话列表（不再带讨论串工具），同时清掉主对话 inbox 里该讨论串的待投递 notes。
+- **拒绝规则**：项目主对话不可移动/归入；已经是讨论串的会话不能再次归入；运行 / 启动中、带未清理 worktree 的讨论串不能移动/移出；目标项目已归档拒绝。每次成功后调 `projects.changed()` 刷新工具安装，本包刷新看板 / 注入 / 上游讨论串列表。
+- **局限**：移动/归入只改项目归属（角色、提示注入、工具、沙箱授权、看板分组），不改会话已落盘的 cwd / DSH workspace；有 worktree 的讨论串拒绝移动（分支属于原仓库）；上游没有「无主讨论串」记录，移出后就是普通会话。
 
 </details>
 
@@ -201,6 +242,7 @@ DSH 很能干活，但项目一多，「哪个讨论串在跑、哪个在等我�
 - **项目约定**：注入主对话和**每个**讨论串。
 - **看板快照 + 最近进展**：每个讨论串第一步就带上（含其它讨论串的回报），避免重复劳动。
 - **知识库索引**：最多 `kbIndexMaxDocs`（默认 3）条 + 一条溢出提示，长文档交给 `kb_search`。
+- **项目记忆索引**：`project-hub/memory` section，主对话与每个讨论串都收到本项目 `MEMORY.md`（预算 `memoryContextMaxChars` 默认 900；为空时不占字符），并写明 `project_memory_read` / `project_memory_write` 工具名。
 - **挂载目录**：每个项目会话都拿到辅助文件夹的绝对路径与沙箱语义。
 - 注入按字符截断（每段默认 700–900 字），每 10 秒与 agent 状态变化时重建快照。
 
@@ -229,7 +271,9 @@ DSH 很能干活，但项目一多，「哪个讨论串在跑、哪个在等我�
 | `board_add` / `board_update` | 手动任务增 / 改（`b-<n>`，状态 pending / doing / blocked / done / waiting） |
 | `board_list` | 合并视图：讨论串实时状态 + 手动任务，`all=true` 看已解决 / 已归档 |
 | `hub_note` | 记一条项目级上下文（决策、约束），所有会话可见 |
-| `context_brief` | 拼一份项目简报，粘进 `thread_open.task` |
+| `context_brief` | 拼一份项目简报（含项目记忆索引），粘进 `thread_open.task` |
+| `project_memory_write` | 写 / 更新一条项目级自动记忆（name / description? / text），同名更新，自动重建 `MEMORY.md` 索引 |
+| `project_memory_read` | 读一条项目记忆全文，或省略 name 列出本项目所有记忆 |
 
 ```text
 /hub status                  我在哪个项目、多少知识 / 任务
@@ -239,6 +283,7 @@ DSH 很能干活，但项目一多，「哪个讨论串在跑、哪个在等我�
 /hub rm <b-N>                删除任务
 /hub doctor                  自检：数据目录、讨论串存储、注入预算、挂载数
 /hub kb [关键词]              知识库列表或检索
+/hub memory                  列出项目自动记忆（read <名称> / write <名称> | <描述> | <正文>）
 /hub brief                   项目简报
 /hub note <文本>              记一条项目级上下文
 /hub folders [add|rm <路径>]  辅助文件夹：列出 / 挂载 / 移除
@@ -273,10 +318,11 @@ DSH 很能干活，但项目一多，「哪个讨论串在跑、哪个在等我�
 <details>
 <summary><b>兼容与冲突处理</b></summary>
 
-- **运行环境**：DeepSeek Harness `>=0.2.1-rc.2 <0.3.0`；Web GUI（`desktop` / `web`）有侧栏，`tui` / headless 没有。
+- **运行环境**：DeepSeek Harness `>=0.2.1-rc.2 <0.4.0`；在 DSH 0.2.2 桌面版与 0.3.0-rc.4 桌面版上实测（0.3.0-rc.4 上确认了插件加载、内置讨论串宿主半边挂载与侧栏「项目」区恢复）。Web GUI（`desktop` / `web`）有侧栏，`tui` / headless 没有。
+- **DSH 0.3.0-rc.4 兼容**：`@deepseek-ai/dsh-commands` 已移除 `./brand` 子路径；本插件与内置的讨论串宿主半边都不再依赖它（`definitionId` 直接用字符串，与 0.3.0-rc.4 包根导出的 `CommandDefinitionId` 运行时等价），`engines.dsh` 与 5 个可选 DSH peerDependencies 的上限放宽到 `<0.4.0`。`@deepseek-ai/schemastery`（`>=3.18.5 <4`，0.3.0-rc.4 自带 3.20.1）与 `zod`（`^4.4.3`，自带 4.6.6）范围不变。
 - **内置的那份**：`@kyf-eng/dsh-threads@0.2.0`，来自 fork tag `v0.2.0-baseline` = 上游 release commit `469f32c`（逐字节核对，方法见 [`docs/dsh-threads-baseline.md`](docs/dsh-threads-baseline.md)）。
 - **装了别的版本**：看板上方出现一行提示「已安装的 dsh-threads 是 X；本插件只在 0.2.0 上验证过，行为可能不同」——只提示，不拦着用；读不到版本就什么都不说（不猜）。
-- **不追上游**：上游以后发新版，本插件不会自动适配；要换版本按 [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md) 的「重新同步」重放 12 处内联补丁与 3 条侧栏修补。
+- **不追上游**：上游以后发新版，本插件不会自动适配；要换版本按 [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md) 的「重新同步」重放 14 处内联补丁、3 条侧栏修补与 `dist/index.js` 的宿主补丁（`[project-hub-move]` 9 处标记 + 1 处 DSH 0.3.0-rc.4 命令 identity 兼容；`test/vendor-checks.mjs` 钉住原始/修补后哈希，`test/vendor-rpc-checks.mjs` 跑 RPC 回归）。
 - **一键装上游**：只是**兜底**，默认不出现。只有「profile 清单里选了上游、但它实际没加载」（行被禁用 / 装坏）时，面板才提示并给按钮——DSH 自己跑 pnpm、写 `bundles`、失败回滚。正常用的人见不到它。
 
 </details>
@@ -294,7 +340,7 @@ DSH 很能干活，但项目一多，「哪个讨论串在跑、哪个在等我�
 
 ## 安装细节
 
-需要 DeepSeek Harness 0.2.1-rc.2 到 0.3.0。
+需要 DeepSeek Harness `>=0.2.1-rc.2 <0.4.0`（含 0.3.0-rc.4）。
 
 ### 桌面 App（`desktop` profile）
 
@@ -309,11 +355,11 @@ DSH 很能干活，但项目一多，「哪个讨论串在跑、哪个在等我�
 ```sh
 # 解到 profile 的 node_modules
 mkdir -p ~/.dsh/profiles/desktop/node_modules/dsh-claude-project-ui
-tar xzf dsh-claude-project-ui-0.5.1.tgz -C /tmp/pkg
+tar xzf dsh-claude-project-ui-0.6.0.tgz -C /tmp/pkg
 cp -R /tmp/pkg/package/. ~/.dsh/profiles/desktop/node_modules/dsh-claude-project-ui/
 ```
 
-然后编辑 `~/.dsh/profiles/desktop/package.json`：`dependencies` 里加 `"dsh-claude-project-ui": "^0.5.1"`，
+然后编辑 `~/.dsh/profiles/desktop/package.json`：`dependencies` 里加 `"dsh-claude-project-ui": "^0.6.0"`，
 `dsh.profile.bundles` 数组里追加 `"dsh-claude-project-ui"`，最后完全退出 DSH（⌘Q）再启动。
 
 > 只加依赖、不加 `dsh.profile.bundles` 不会加载——DSH 只从 bundles 层挂载插件。
@@ -436,7 +482,7 @@ dsh plugin --profile web add dsh-claude-project-ui
 
 ```sh
 npm test              # 宿主 + 浏览器半边 + 内嵌核对 + 打包守卫（131 项）
-npm run sync-client   # 按 vendor/dsh-threads/dist/client.js 重新生成内联段（含 12 处补丁）
+npm run sync-client   # 按 vendor/dsh-threads/dist/client.js 重新生成内联段（含 14 处补丁）
 npm run check-client  # 只检查内联段是否过期（不写文件；prepublishOnly 会跑）
 node test/spec-check.mjs  # 工具定义 vs 宿主 DSL
 ```
@@ -468,7 +514,7 @@ Team 模式的任务板属于**单个会话的 subagent 树**；本插件的看�
 - 来源：fork tag [`v0.2.0-baseline`](https://github.com/lanechenhku/dsh-threads/releases/tag/v0.2.0-baseline) =
   上游 release commit `469f32c3de8ccce61f88acdb527e5e0131c2ddd1` = npm `@kyf-eng/dsh-threads@0.2.0`；
 - 许可：MIT，`Copyright (c) 2026 fky`，原文逐字节保存在 [`vendor/dsh-threads/LICENSE`](vendor/dsh-threads/LICENSE)；
-- 逐文件 sha256、本地修改前后的哈希、以及**我们对它做的全部改动**（12 处内联补丁 + 3 条侧栏修补）都在
+- 逐文件 sha256、本地修改前后的哈希、以及**我们对它做的全部改动**（14 处内联补丁 + 3 条侧栏修补 + `[project-hub-move]` 宿主补丁）都在
   [`vendor/dsh-threads/VENDORED.md`](vendor/dsh-threads/VENDORED.md)，第三方声明在 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；
 - 我们改了什么（摘要）：让「等待您处理」真的收到 `needs_decision` 与 `waiting` 任务、诚实空态、⋮ 菜单加「重命名」、
   设置页加「环境」页签、给注入器两个 data 锚点、保存后立刻重建注入文本、侧栏项目排序走本插件口径、
@@ -484,5 +530,5 @@ MIT（见 [LICENSE](LICENSE)）。内置的 `@kyf-eng/dsh-threads` 也是 MIT（
 
 - [CHANGELOG.md](CHANGELOG.md) — 每个版本改了什么、为什么
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — 第三方声明与改动清单
-- [vendor/dsh-threads/VENDORED.md](vendor/dsh-threads/VENDORED.md) — 内嵌来源、哈希、12 处补丁、重新同步步骤
+- [vendor/dsh-threads/VENDORED.md](vendor/dsh-threads/VENDORED.md) — 内嵌来源、哈希、14 处补丁、宿主补丁、重新同步步骤
 - [docs/](docs/) — 可行性验证与决策记录（文件夹、原生选择器、内嵌、两装并存）

@@ -240,6 +240,26 @@ export const PATCHES = [
       '\treturn projects.filter((project) => !project.archived).sort((a, b) => a.pinned !== b.pinned ? a.pinned ? -1 : 1 : b.lastActivity.localeCompare(a.lastActivity));'
     ].join("\n")
   ],
+  [
+    "the thread pane header carries its thread id (injection hook for the move / detach actions)",
+    '\t\tclassName: "dsht-pane-head",\n\t\tchildren: [',
+    '\t\tclassName: "dsht-pane-head",\n\t\t"data-dsh-threads-thread": threadId,\n\t\tchildren: ['
+  ],
+  [
+    "a bridge so our own move / detach actions refresh the vendored thread views",
+    '\tconst showProjects = () => ctx.layout.selectPanel(PANEL_ID);',
+    [
+      '\tconst showProjects = () => ctx.layout.selectPanel(PANEL_ID);',
+      '\t/* [project-hub-move] our session/thread move flows bump these views after an RPC. */',
+      '\tglobalThis.__dshProjectHubThreadsChanged = () => {',
+      '\t\tthreadsRevision.bump();',
+      '\t\trefreshProjects();',
+      '\t};',
+      '\tctx.effect(() => () => {',
+      '\t\ttry { delete globalThis.__dshProjectHubThreadsChanged; } catch (error) { /* ignore */ }',
+      '\t}, "dsh-claude-project-ui: threads changed bridge");'
+    ].join("\n")
+  ],
 ];
 
 /** Apply {@link PATCHES}; throws when an anchor moved. */

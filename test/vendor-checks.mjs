@@ -49,10 +49,17 @@ function equal(actual, expected, what) {
 // vendored copy is re-synced (vendor/dsh-threads/VENDORED.md, "重新同步").
 const PINNED = {
   "vendor/dsh-threads/LICENSE": "4c80378da369def693d81b7da4ec7787624ec84099a106733ac5a2fa109db5c0",
-  "vendor/dsh-threads/dist/index.js": "738f2bd854953e50b514d051059afe0b9285adf2363c7c4816033e1530fd794e",
   "vendor/dsh-threads/locale/zh.json": "ce014f0a126461a9dc58aaf416780a9a389af90b6836ce5498323897da33edcf",
   "vendor/dsh-threads/locale/en.json": "b5dbed44361c7ca390188ac7e5dc87d8dbd84f4c3622a7e160f15733371ff622"
 };
+
+// dist/index.js: tag v0.2.0-baseline as published, and the same file after our
+// [project-hub-move] host patch (threads.adopt / threads.move / threads.detach).
+// Like dist/client.js, both hashes are pinned so a re-sync cannot silently drop
+// the RPCs or add unknown drift.
+const UPSTREAM_INDEX_SHA256 = "738f2bd854953e50b514d051059afe0b9285adf2363c7c4816033e1530fd794e";
+const PATCHED_INDEX_SHA256 = "c33b0f72303117c2b6d0f1b760fd72460d490aa9d772150b142098e0ed171a66";
+const MOVE_MARKER = "[project-hub-move]";
 
 // dist/client.js: tag v0.2.0-baseline (= npm @kyf-eng/dsh-threads@0.2.0) as
 // published, and the same file after the two sidebar-flow replacements. Keeping
@@ -93,6 +100,31 @@ check("vendor: every vendored file is the release artifact we recorded", () => {
   for (const [path, hash] of Object.entries(PINNED)) equal(sha256(read(path)), hash, path);
 });
 
+check("vendor: dist/index.js is upstream's artifact plus the project-hub move RPCs", () => {
+  const host = read("vendor/dsh-threads/dist/index.js");
+  const actual = sha256(host);
+  if (actual === UPSTREAM_INDEX_SHA256) {
+    throw new Error("dist/index.js is the unpatched upstream artifact again — replay the [project-hub-move] host patch (threads.adopt / threads.move / threads.detach) and update PATCHED_INDEX_SHA256");
+  }
+  equal(actual, PATCHED_INDEX_SHA256, "vendor/dsh-threads/dist/index.js");
+  equal(host.split(MOVE_MARKER).length - 1, 9, "project-hub-move marker count");
+  // DSH 0.3.0-rc.4: @deepseek-ai/dsh-commands no longer exports ./brand; the vendored
+  // 0.2.0 import was replaced by the plain string (upstream dsh-threads 0.3.0 does the same).
+  if (host.includes("@deepseek-ai/dsh-commands/brand")) throw new Error("the removed dsh-commands/brand subpath import is back");
+  for (const needle of [
+    "definitionId: packageName,",
+    '"threads.adopt": async (payload)',
+    '"threads.move": async (payload)',
+    '"threads.detach": async (payload)',
+    "removeThread: async (id)",
+    "nextThreadNumber",
+    "moveMain:",
+    "moveWorktree:"
+  ]) {
+    if (!host.includes(needle)) throw new Error("the project-hub move host patch is missing: " + needle);
+  }
+});
+
 check("vendor: dist/client.js is upstream's artifact plus the three sidebar-flow fixes", () => {
   const client = read("vendor/dsh-threads/dist/client.js");
   // The specific case is checked first so the failure says what to do: a plain
@@ -123,7 +155,7 @@ check("vendor: dist/client.js is upstream's artifact plus the three sidebar-flow
 
 check("vendor: VENDORED.md documents the sidebar-flow fix and its provenance", () => {
   const doc = read("vendor/dsh-threads/VENDORED.md");
-  for (const needle of [UPSTREAM_CLIENT_SHA256, PATCHED_CLIENT_SHA256, "sidebar-projects-flow-patch/", "sidebar-flow", "max-height:42%", "overflow-y:auto"]) {
+  for (const needle of [UPSTREAM_CLIENT_SHA256, PATCHED_CLIENT_SHA256, UPSTREAM_INDEX_SHA256, PATCHED_INDEX_SHA256, "sidebar-projects-flow-patch/", "sidebar-flow", "max-height:42%", "overflow-y:auto", "project-hub-move", "宿主半边补丁"]) {
     if (!doc.includes(needle)) throw new Error("VENDORED.md does not record: " + needle);
   }
   if (!doc.includes("重新同步") || !doc.includes("撤掉")) throw new Error("VENDORED.md does not say the fix must be replayed (and how to drop it) when re-syncing");

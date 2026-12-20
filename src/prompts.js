@@ -3,12 +3,14 @@ import { fit } from "./kb.js";
 export const GOAL_SECTION = "project-hub/goal";
 export const KB_SECTION = "project-hub/knowledge";
 export const FOLDERS_SECTION = "project-hub/folders";
+export const MEMORY_SECTION = "project-hub/memory";
 export const BOARD_CONTEXT = "project-hub/board";
 export const DIGEST_CONTEXT = "project-hub/digest";
 
 export const GOAL_ORDER = 2850;
 export const SECTION_ORDER = 2851;
 export const FOLDERS_ORDER = 2852;
+export const MEMORY_ORDER = 2853;
 export const CONTEXT_ORDER = 231;
 export const DIGEST_ORDER = 232;
 
@@ -29,6 +31,20 @@ export function goalSectionText(goal, roleKind) {
   const text = String(goal ?? "").trim();
   if (text.length === 0) return "";
   return fit("本项目目标（用户在看板里写的；主对话按它协调，你按它对齐）：" + "\n" + text, 800);
+}
+
+/**
+ * The project's own auto memory (P0-2), injected into the main conversation and
+ * every thread. The index (MEMORY.md) is short and always carried; full files
+ * are read on demand with project_memory_read. Empty when no memory exists.
+ */
+export function memorySectionText(memoryIndex, roleKind) {
+  if (typeof memoryIndex !== "string" || memoryIndex.trim().length === 0) return "";
+  const lead =
+    roleKind === "thread"
+      ? "本项目的项目级自动记忆（主对话与所有讨论串共享；读全文用 project_memory_read，新增/更新用 project_memory_write）："
+      : "本项目的项目级自动记忆（所有讨论串共享；读全文用 project_memory_read，新增/更新用 project_memory_write）：";
+  return lead + "\n" + memoryIndex;
 }
 
 export function kbSectionText(kbIndex, roleKind) {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, symlink, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { clampAutoResolveDays, normalizeSettings } from "../src/settings.js";
 import { tmpdir } from "node:os";
@@ -245,16 +245,16 @@ function call(agent, name, args) {
   return tool(agent, name).execute(args ?? {}, { agent: { id: agent.id } });
 }
 
-check("project sessions get 10 tools, outsiders get none", () => {
-  assert.equal(mainAgent.tools.length, 10);
-  assert.equal(threadAgent.tools.length, 10);
+check("project sessions get 12 tools, outsiders get none", () => {
+  assert.equal(mainAgent.tools.length, 12);
+  assert.equal(threadAgent.tools.length, 12);
   assert.equal(outsideAgent.tools.length, 0);
 });
 
 check("prompt sections registered per role", () => {
-  // goal + knowledge + folders sections; board + digest contexts.
-  assert.equal(mainAgent.sections.length, 5);
-  assert.equal(threadAgent.sections.length, 5);
+  // goal + knowledge + memory + folders sections; board + digest contexts.
+  assert.equal(mainAgent.sections.length, 6);
+  assert.equal(threadAgent.sections.length, 6);
 });
 
 check("knowledge: add, search, read, list", async () => {
@@ -408,6 +408,10 @@ check("thread prompt text carries board and progress", async () => {
 check("/hub command: status, board, kb, brief, note", async () => {
   const command = commands[0];
   assert.ok(command, "command not registered");
+  // DSH 0.3.0-rc.4 exports CommandDefinitionId from the package root as an
+  // identity function; the removed ./brand subpath must not be needed.
+  assert.equal(command.name, "hub");
+  assert.equal(command.definitionId, "dsh-project-hub");
   const status = await command.handler({ agent: { id: "session-main" }, rawInput: "status" });
   assert.equal(status.kind, "success");
   assert.match(status.text, /讨论串：2 个/);
@@ -421,6 +425,15 @@ check("/hub command: status, board, kb, brief, note", async () => {
   assert.match(note.text, /下周发 V1/);
   const outside = await command.handler({ agent: { id: "session-other" }, rawInput: "status" });
   assert.equal(outside.kind, "error");
+});
+
+check("source no longer imports the removed dsh-commands/brand subpath", () => {
+  for (const file of ["src/index.js", "src/command.js", "src/threads-vendor.js"]) {
+    const text = readFileSync(new URL("../" + file, import.meta.url), "utf8");
+    if (text.includes("@deepseek-ai/dsh-commands/brand")) {
+      throw new Error(file + " still references the removed dsh-commands/brand subpath");
+    }
+  }
 });
 
 check("/hub accepts a pasted multi-line block", async () => {
@@ -456,7 +469,7 @@ check("new thread session is picked up through agent/created", async () => {
   const handler = handlers.get("agent/created");
   handler({ agent: created });
   await sleep(200);
-  assert.equal(created.tools.length, 10);
+  assert.equal(created.tools.length, 12);
   const parts = created.sections.map((section) => [section.name, section.text()]);
   console.log("  created sections:", parts.map(([n, t]) => n + "=" + t.length).join(", "));
   const joined = parts.map(([, t]) => t).join("\n");
@@ -1652,6 +1665,205 @@ check("project route: one project's own settings data, read-only", async () => {
   const noFolder = fakeResponse();
   await route.handler(fakeRequest({ folder: "/nowhere/at/all" }, {}), noFolder);
   assert.equal(noFolder.status, 404);
+});
+
+// ---- P0-1: project file center -------------------------------------------
+
+check("files route: aggregates mounted folders, knowledge and outputs, with symlink escape and caps", async () => {
+  await mkdir(join(folderD, "docs"), { recursive: true });
+  await writeFile(join(folderD, "docs", "a.md"), "# A\n", "utf8");
+  await mkdir(join(folderD, "node_modules", "pkg"), { recursive: true });
+  await writeFile(join(folderD, "node_modules", "pkg", "index.js"), "x", "utf8");
+  await mkdir(join(folderD, ".git"), { recursive: true });
+  await writeFile(join(folderD, ".git", "config"), "x", "utf8");
+  await writeFile(join(folderD, ".DS_Store"), "x", "utf8");
+  const outsideDir = join(tmp, "outside-secret");
+  await mkdir(outsideDir, { recursive: true });
+  await writeFile(join(outsideDir, "secret.txt"), "secret", "utf8");
+  await symlink(outsideDir, join(folderD, "escape"));
+  await mkdir(join(extraA, "sub"), { recursive: true });
+  await writeFile(join(extraA, "sub", "extra.md"), "# extra\n", "utf8");
+  // A knowledge document shows up with its metadata (source = knowledge).
+  await call(mainAgent, "kb_add", { title: "文件中心知识", text: "知识库条目正文" });
+
+  const route = routes.get("/project-hub/files");
+  assert.ok(route, "files route not registered");
+  const post = async (body, headers) => {
+    const res = fakeResponse();
+    await route.handler(fakeRequest(body, headers ?? {}), res);
+    return { status: res.status, json: JSON.parse(res.text) };
+  };
+  const listed = await post({ projectId: "project-1", action: "list" });
+  assert.equal(listed.status, 200);
+  const json = listed.json;
+  assert.equal(json.ok, true);
+  const byName = new Map(json.entries.map((entry) => [entry.name, entry]));
+  assert.ok(byName.has("a.md"));
+  assert.equal(byName.get("a.md").source, "main");
+  assert.equal(byName.get("a.md").path, "docs/a.md");
+  assert.ok(byName.has("docs"));
+  assert.equal(byName.get("docs").isDir, true);
+  assert.ok(byName.has("extra.md"));
+  assert.equal(byName.get("extra.md").source, "folder");
+  assert.ok(byName.has("文件中心知识"));
+  assert.equal(byName.get("文件中心知识").source, "knowledge");
+  // Thread report changedFiles become "output" rows.
+  assert.ok(byName.has("auth.js"));
+  assert.equal(byName.get("auth.js").source, "output");
+  // Noise dirs and symlink escapes are skipped.
+  for (const bad of ["node_modules", "pkg", "index.js", ".git", "config", ".DS_Store", "escape", "secret.txt"]) {
+    assert.ok(!byName.has(bad), "file center leaked " + bad);
+  }
+  // Never expose the absolute machine path to the browser.
+  for (const entry of json.entries) {
+    assert.ok(!String(entry.path).includes(tmp), "path leaked: " + entry.path);
+    assert.ok(!String(entry.path).startsWith("/"), "absolute path leaked: " + entry.path);
+  }
+  assert.equal(json.totals.files, json.entries.filter((entry) => entry.isDir !== true).length);
+  assert.ok(json.totals.bytes > 0);
+  assert.equal(json.totals.truncated, false);
+
+  // Search + time sort.
+  const search = await post({ projectId: "project-1", query: "docs/a", sort: "time" });
+  assert.ok(search.json.entries.some((entry) => entry.name === "a.md"));
+  assert.ok(!search.json.entries.some((entry) => entry.name === "extra.md"));
+
+  // Pin requires the non-simple-request header, persists, and sorts pinned first.
+  const id = byName.get("a.md").id;
+  const blocked = await post({ projectId: "project-1", action: "pin", id }, {});
+  assert.equal(blocked.status, 403);
+  const pinned = await post({ projectId: "project-1", action: "pin", id }, { "x-project-hub": "1" });
+  assert.equal(pinned.status, 200);
+  assert.ok(pinned.json.pinned.includes(id));
+  const afterPin = await post({ projectId: "project-1" });
+  assert.equal(afterPin.json.entries[0].id, id, "a pinned entry sorts first");
+  const unpinned = await post({ projectId: "project-1", action: "unpin", id }, { "x-project-hub": "1" });
+  assert.deepEqual(unpinned.json.pinned, []);
+  assert.equal((await post({ projectId: "project-nope" })).status, 404);
+  assert.equal((await post({ projectId: "project-1", action: "nope" })).status, 400);
+
+  // Depth and total-entry caps (module level, no knowledge/output noise).
+  const { collectProjectFiles } = await import("../src/files.js");
+  const capRoot = join(tmp, "cap-root");
+  await mkdir(join(capRoot, "a", "b"), { recursive: true });
+  await writeFile(join(capRoot, "a", "one.txt"), "1", "utf8");
+  await writeFile(join(capRoot, "a", "b", "two.txt"), "2", "utf8");
+  await writeFile(join(capRoot, "top.txt"), "3", "utf8");
+  const shallow = await collectProjectFiles({ project: { folder: capRoot }, maxDepth: 1, maxEntries: 100 });
+  assert.ok(shallow.entries.some((entry) => entry.name === "top.txt"));
+  assert.ok(shallow.entries.some((entry) => entry.name === "a" && entry.isDir === true));
+  assert.ok(!shallow.entries.some((entry) => entry.path === "a/b" || entry.name === "two.txt"));
+  const capped = await collectProjectFiles({ project: { folder: capRoot }, maxDepth: 5, maxEntries: 2 });
+  assert.equal(capped.entries.length, 2);
+  assert.equal(capped.totals.truncated, true);
+
+  // Remove the knowledge document so later checks see the same kb as before.
+  const knowledgeEntry = json.entries.find((entry) => entry.source === "knowledge" && entry.name === "文件中心知识");
+  await call(mainAgent, "kb_remove", { doc_id: knowledgeEntry.id.replace(/^kb:/, "") });
+});
+
+// ---- P0-2: project-level auto memory ---------------------------------------
+
+check("project memory: write/read/list tools, isolated per project, preview route and prompt injection", async () => {
+  const written = await call(mainAgent, "project_memory_write", {
+    name: "release-checklist",
+    description: "发布前检查",
+    text: "1. npm test\n2. 打 tag"
+  });
+  assert.match(written, /release-checklist\.md/);
+  const read = await call(threadAgent, "project_memory_read", { name: "release-checklist" });
+  assert.match(read, /npm test/);
+  assert.match(read, /发布前检查/);
+  const listed = await call(mainAgent, "project_memory_read", {});
+  assert.match(listed, /release-checklist/);
+  assert.match(listed, /发布前检查/);
+
+  // Files live under this plugin's own store: memories/<projectId>/MEMORY.md + files.
+  const dir = join(dataDir, "memories", "project-1");
+  const index = await readFile(join(dir, "MEMORY.md"), "utf8");
+  assert.match(index, /release-checklist/);
+  assert.match(index, /发布前检查/);
+  const file = await readFile(join(dir, "release-checklist.md"), "utf8");
+  assert.match(file, /^---/);
+  assert.match(file, /description: 发布前检查/);
+  assert.match(file, /npm test/);
+
+  // Path traversal is refused.
+  await assert.rejects(
+    () => call(mainAgent, "project_memory_write", { name: "../evil", text: "x" }),
+    /路径|名称|path|name/i
+  );
+
+  // Project isolation: same memory name in another project is a different file.
+  const { writeMemory, loadMemories, readMemory } = await import("../src/memory.js");
+  const { ProjectStore } = await import("../src/store.js");
+  const isolated = new ProjectStore({ dataDir });
+  await writeMemory(isolated, "project-other", { name: "release-checklist", description: "另一个项目", text: "另一个项目的内容" });
+  assert.match((await readMemory(isolated, "project-1", "release-checklist")).body, /npm test/);
+  assert.match((await readMemory(isolated, "project-other", "release-checklist")).body, /另一个项目/);
+  assert.equal((await loadMemories(isolated, "project-other")).entries.length, 1);
+  assert.notEqual(isolated.memoryDir("project-1"), isolated.memoryDir("project-other"));
+
+  // Project route carries the metadata list; the memory route previews one file.
+  const projRoute = routes.get("/project-hub/project");
+  const pRes = fakeResponse();
+  await projRoute.handler(fakeRequest({ projectId: "project-1" }, {}), pRes);
+  const projectJson = JSON.parse(pRes.text);
+  assert.ok(projectJson.memory.count >= 1);
+  assert.ok(projectJson.memory.entries.some((entry) => entry.name === "release-checklist" && entry.description === "发布前检查"));
+  const memRoute = routes.get("/project-hub/memory");
+  assert.ok(memRoute, "memory route not registered");
+  const mRes = fakeResponse();
+  await memRoute.handler(fakeRequest({ projectId: "project-1", name: "release-checklist" }, {}), mRes);
+  assert.equal(mRes.status, 200);
+  assert.match(JSON.parse(mRes.text).text, /npm test/);
+  const mMissing = fakeResponse();
+  await memRoute.handler(fakeRequest({ projectId: "project-1", name: "nope" }, {}), mMissing);
+  assert.equal(mMissing.status, 404);
+  const mBad = fakeResponse();
+  await memRoute.handler(fakeRequest({ projectId: "project-1", name: "../evil" }, {}), mBad);
+  assert.equal(mBad.status, 400);
+
+  // Rebuild the injected text now, then check both roles receive the index.
+  const refreshRes = fakeResponse();
+  await routes.get("/project-hub/refresh").handler(fakeRequest({}, { "x-project-hub": "1" }), refreshRes);
+  const sectionOf = (agent) => agent.sections.find((section) => section.name === "project-hub/memory");
+  assert.ok(sectionOf(mainAgent) && sectionOf(threadAgent), "memory section is not registered");
+  const waitSection = async (section, needle) => {
+    let text = "";
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      text = section.text();
+      if (text.includes(needle)) break;
+      await sleep(100);
+    }
+    return text;
+  };
+  const mainText = await waitSection(sectionOf(mainAgent), "release-checklist");
+  assert.match(mainText, /项目级自动记忆/);
+  assert.match(mainText, /发布前检查/);
+  const threadText = await waitSection(sectionOf(threadAgent), "release-checklist");
+  assert.match(threadText, /项目级自动记忆/);
+  assert.match(threadText, /release-checklist/);
+
+  // /hub memory list / read / write.
+  const command = commands[0];
+  const memList = await command.handler({ agent: { id: "session-main" }, rawInput: "memory" });
+  assert.equal(memList.kind, "success");
+  assert.match(memList.text, /release-checklist/);
+  const memRead = await command.handler({ agent: { id: "session-main" }, rawInput: "memory read release-checklist" });
+  assert.match(memRead.text, /npm test/);
+  const memWrite = await command.handler({ agent: { id: "session-main" }, rawInput: "memory write decision-log | 决定记录 | 决定：V1 只发 macOS。" });
+  assert.equal(memWrite.kind, "success");
+  assert.match(memWrite.text, /decision-log/);
+  const read2 = await call(threadAgent, "project_memory_read", { name: "decision-log" });
+  assert.match(read2, /V1 只发 macOS/);
+  const brief = await call(mainAgent, "context_brief", {});
+  assert.match(brief, /项目记忆/);
+  assert.match(brief, /release-checklist/);
+  // The /hub doctor line reports project memory without breaking the injection budget line.
+  const doctor = await command.handler({ agent: { id: "session-main" }, rawInput: "doctor" });
+  assert.match(doctor.text, /项目记忆：2\/50/);
+  assert.match(doctor.text, /每轮注入：.*记忆/);
 });
 
 // ---- the optional second install: one click through DSH's plugin manager ----
